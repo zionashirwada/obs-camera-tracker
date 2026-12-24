@@ -579,9 +579,17 @@ static void calibratesFromThePicture()
 	Studio blind;
 	blind.pictures = false;
 	blind.follower.calibrate(blind.time);
-	for (int second = 0; second < 20; second++)
+	for (int second = 0; second < 65; second++)
 		CHECK(blind.still(1));
-	CHECK(!blind.follower.state().active());
+	CHECK(blind.follower.state().note == Note::NoDetail && !blind.follower.calibrated());
+
+	Studio loading;
+	loading.pictures = false;
+	loading.follower.calibrate(loading.time);
+	loading.run(30);
+	loading.pictures = true;
+	loading.run(16);
+	CHECK(loading.follower.state().note == Note::Calibrated && loading.follower.calibrated());
 
 	Studio unplugged;
 	unplugged.panGain = unplugged.tiltGain = 0;

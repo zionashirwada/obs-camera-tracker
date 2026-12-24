@@ -117,7 +117,6 @@ def check(name, key, zoom, scrolled, side):
     compare(name, shown, {"left": AMBER, "right": AMBER})
 
     box = shown[side]
-    since = obs.mark()
     click((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
     try:
         obs.wait_for(f"Following the locked person|{TOO_SLOW}", 12, since)

@@ -97,6 +97,33 @@ def check_projector(kind):
     time.sleep(0.5)
 
 
+def calibrate(when):
+    click(*buttons["Camera settings"])
+    time.sleep(2)
+    handle = next(handle for handle, title in obs.windows() if title == "Camera settings")
+    dialog = Application(backend="uia").connect(handle=handle).window(handle=handle)
+    since = obs.mark()
+    began = time.perf_counter()
+    click(*button(dialog, "Calibrate"))
+    time.sleep(1.5)
+    obs.picture(f"calibrating-{when}")
+    obs.wait_for(f"Calibrating|{TOO_SLOW}", 90, since)
+    deadline = time.time() + 120
+    while time.time() < deadline and not re.search("calibrated:|Calibration needs|did not move", obs.log()[since:]):
+        time.sleep(0.5)
+    print(f"calibrating {when} took {time.perf_counter() - began:.0f} s and sent {arduino.since(began)}")
+    time.sleep(1.5)
+    obs.picture(f"calibrated-{when}")
+    said = obs.log()[since:]
+    assert "No picture from the camera" not in said, "a false alarm while calibrating"
+    learned = re.search(r"calibrated: ([\d.]+) widths and ([\d.]+) heights", said)
+    assert learned, f"calibration {when} did not succeed"
+    pan, tilt = (float(value) for value in learned.groups())
+    assert abs(pan / WIDTHS_PER_STEP - 1) < 0.25 and abs(tilt / HEIGHTS_PER_STEP - 1) < 0.25, "calibration learned wrong speeds"
+    click(*button(dialog, "Close"))
+    time.sleep(1)
+
+
 try:
     obs.configure([photo], [stage, camera, slides], camera["uuid"])
     TEST_APP.parent.mkdir(parents=True, exist_ok=True)
@@ -124,6 +151,8 @@ try:
     pan, tilt = arduino.sketch.pan, arduino.sketch.tilt
     print("after the four arrows the camera is at", pan, tilt)
     assert abs(pan) < 30 and abs(tilt) < 30, "the arrows do not cancel out"
+
+    calibrate("first")
 
     alone = obs.frame_rate()
     print(f"OBS draws {alone:.1f} pictures per second without tracking")
@@ -176,29 +205,7 @@ try:
     time.sleep(2)
     assert set(arduino.since(began)) <= {"S"}, f"after Stop the camera still got {arduino.since(began)}"
 
-    click(*buttons["Camera settings"])
-    time.sleep(2)
-    handle = next(handle for handle, title in obs.windows() if title == "Camera settings")
-    dialog = Application(backend="uia").connect(handle=handle).window(handle=handle)
-    since = obs.mark()
-    began = time.perf_counter()
-    click(*button(dialog, "Calibrate"))
-    time.sleep(1.5)
-    obs.picture("calibrating")
-    obs.wait_for(f"Calibrating|{TOO_SLOW}", 10, since)
-    deadline = time.time() + 60
-    while time.time() < deadline and not re.search("calibrated:|Calibration needs|did not move", obs.log()[since:]):
-        time.sleep(0.5)
-    time.sleep(1.5)
-    obs.picture("calibrated")
-    print("calibration sent", arduino.since(began))
-    learned = obs.lines("calibrated:")
-    print("\n".join(learned))
-    assert learned, "calibration did not succeed"
-    pan, tilt = (float(value) for value in re.search(r"([\d.]+) widths and ([\d.]+) heights", learned[-1]).groups())
-    assert abs(pan / WIDTHS_PER_STEP - 1) < 0.25 and abs(tilt / HEIGHTS_PER_STEP - 1) < 0.25, "calibration learned wrong speeds"
-    click(*button(dialog, "Close"))
-    time.sleep(1)
+    calibrate("again")
 
     since = obs.mark()
     click(*buttons["Start tracking"])
@@ -217,6 +224,7 @@ try:
     saved = json.loads((CONFIG / "plugin_config/camera-tracker/settings.json").read_text())
     print("saved settings", saved)
     assert (saved["port"], saved["free_movement"], saved["top_speed"]) == (plugin_port, 14, 7), "the test app's settings are gone"
+    assert saved["widths_per_step"] != WIDTHS_PER_STEP, "the calibration was not saved"
     print("passed")
 except Exception:
     traceback.print_exc()

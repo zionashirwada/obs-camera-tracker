@@ -121,6 +121,17 @@ static void keepsPeopleWhenTheirShiftIsOnlyGuessed()
 	}
 }
 
+static void measuresWalkingWhenTheShiftIsOnlyGuessed()
+{
+	Stage s;
+	s.actors = {{1, 0.5f}};
+	s.run(0.5);
+	CHECK(s.lock(0.5f, 0.4f));
+	for (int i = 0; i < 30; i++)
+		s.step({-0.01f, 0, false, false}, 0.05);
+	CHECK(std::abs(s.tracker.target()->speedX - 0.2f) < 0.02f);
+}
+
 static void keepsTheRightPersonWhenTwoCross()
 {
 	for (const float speed : {0.004f, 0.01f, 0.02f, 0.03f}) {
@@ -287,6 +298,7 @@ int main()
 	followsTheClickedPerson();
 	clickChoosesSomeoneWhoIsStillThere();
 	keepsPeopleWhenTheirShiftIsOnlyGuessed();
+	measuresWalkingWhenTheShiftIsOnlyGuessed();
 	keepsTheRightPersonWhenTwoCross();
 	neverSwapsToSomeoneElse();
 	waitsForTheFaceAfterACut();

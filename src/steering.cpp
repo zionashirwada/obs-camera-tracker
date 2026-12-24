@@ -358,7 +358,7 @@ void Calibration::advance(double now, const Position &position)
 		if (pause > 0)
 			legStart = now;
 		else if (now - start > longestWait)
-			progress = State::NoMovement;
+			progress = State::NoDetail;
 		return;
 	}
 	if (now - legStart < duration() + pause)

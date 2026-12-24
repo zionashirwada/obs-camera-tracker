@@ -363,7 +363,11 @@ void CameraApp::tick()
 		next.invertPan ^= found->flipPan;
 		next.invertTilt ^= found->flipTilt;
 		apply(next);
-		keepLens();
+		{
+			std::lock_guard lock(mutex);
+			lens = found->lens;
+		}
+		save();
 		blog(LOG_INFO, "[camera-tracker] calibrated: %.5f widths and %.5f heights per step, %.0f ms delay%s%s",
 		     found->lens.pan, found->lens.tilt, found->lens.delay * 1000, found->flipPan ? ", pan reversed" : "",
 		     found->flipTilt ? ", tilt reversed" : "");

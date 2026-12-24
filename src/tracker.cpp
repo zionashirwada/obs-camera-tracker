@@ -92,6 +92,7 @@ void Tracker::match(double time, const std::vector<Person> &found, const Shift &
 {
 	struct Pair {
 		size_t track, person;
+		Box head;
 		float score;
 	};
 	std::vector<Pair> pairs;
@@ -103,13 +104,14 @@ void Tracker::match(double time, const std::vector<Person> &found, const Shift &
 			if (size < 0.55f || size > 1.8f)
 				continue;
 			const float reach = std::min(3.f, 0.7f + 5 * static_cast<float>(time - track.seen));
-			const Box head = settled(track.head, person.head, guessed);
+			const bool lost = distance(track.head, person.head) > reach;
+			const Box head = lost ? settled(track.head, person.head, guessed) : track.head;
 			const float away = distance(head, person.head);
 			const float over = head.overlap(person.head);
 			if (away > reach || (person.score < sure && over < 0.3f))
 				continue;
 			const float bodies = track.body && person.body ? track.body->overlap(*person.body) : 0;
-			pairs.push_back({t, p, 1 - away / reach + over / 2 + bodies / 2 + person.score / 4});
+			pairs.push_back({t, p, head, 1 - away / reach + over / 2 + bodies / 2 + person.score / 4});
 		}
 	std::sort(pairs.begin(), pairs.end(), [](const Pair &a, const Pair &b) { return a.score > b.score; });
 
@@ -120,7 +122,7 @@ void Tracker::match(double time, const std::vector<Person> &found, const Shift &
 			continue;
 		const Person &person = found[pair.person];
 		taken[pair.person] = true;
-		track.head = settled(track.head, person.head, guessed);
+		track.head = pair.head;
 		const float elapsed = static_cast<float>(std::max(0.02, time - track.seen));
 		const float pull = std::min(1.f, 6 * elapsed);
 		track.speedX = std::clamp(track.speedX + pull * (person.head.centreX() - track.head.centreX()) / elapsed, -2.f, 2.f);

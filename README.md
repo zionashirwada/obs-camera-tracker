@@ -14,8 +14,8 @@ Needs Windows 10 or 11 and OBS 30.2 or newer. Works with the Arduino sketch you 
 
 1. Click the gear and pick your camera (the ATEM Mini source) and the Arduino port. If the test app was used on this PC, its port, reverse, speed and free movement settings are already filled in.
 2. Hold an arrow. If the camera goes the wrong way, tick **Reverse** for that direction.
-3. Click **Calibrate** with the lens zoom you normally use. The camera moves by itself for about 10 seconds, so not while live.
-4. Put the camera in Preview and click **Start tracking**. The first start takes a few seconds.
+3. Point the camera at something with detail, not a plain wall, and click **Calibrate** with the lens zoom you normally use. The first time it needs a few seconds to get ready. Then the camera moves by itself for about 10 seconds, so not while live.
+4. Put the camera in Preview and click **Start tracking**.
 
 ## Controls
 
@@ -59,7 +59,7 @@ It has been tested on a simulated Nano, not yet on a real one. Keep a copy of yo
 | Choose the camera in settings | Click the gear and pick the ATEM Mini source |
 | No picture from the camera | Check that the source shows a picture in OBS |
 | Pan (or Tilt) goes the wrong way | Tick or untick **Reverse**, or run **Calibrate** |
-| Calibration needs a brighter or busier picture | Point the camera at something with more detail than a plain wall |
+| Calibration needs a brighter or busier picture | Point the camera at something with more detail than a plain wall, and check that the source shows a picture in OBS |
 | The picture did not move | The commands do not reach the motors: check the port, the RS485 cable and the motor power |
 | On hold, the picture does not follow the motors | The ATEM shows another camera, the camera is at the end of its travel, or the commands do not reach the motors. It carries on by itself when its own picture is back. After fixing a cable, press **Stop** and **Start tracking** |
 | This PC is too slow for tracking | It needs a graphics card with DirectX 12 or a faster processor. Close other heavy programs and press **Start tracking** again |

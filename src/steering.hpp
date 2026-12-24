@@ -140,7 +140,7 @@ private:
 	double rate() const;
 
 	static constexpr double shortestPause = 0.9;
-	static constexpr double longestWait = 15;
+	static constexpr double longestWait = 60;
 	State progress = State::Running;
 	Lens result;
 	Response response;
