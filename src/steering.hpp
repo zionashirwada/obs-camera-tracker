@@ -3,13 +3,12 @@
 #include "rig.hpp"
 #include "shift.hpp"
 
+#include <deque>
 #include <functional>
-#include <string>
-#include <vector>
 
 struct Lens {
-	double pan = 0.003;
-	double tilt = 0.005;
+	double pan = 0.002;
+	double tilt = 0.0036;
 	double delay = 0.22;
 
 	bool operator==(const Lens &) const = default;
@@ -22,9 +21,32 @@ struct Framing {
 	int topSpeed = 8;
 	double freedom = 0.12;
 	double headHeight = 0.4;
+
+	bool operator==(const Framing &) const = default;
 };
 
 using Position = std::function<Motion(double time)>;
+
+class Response {
+public:
+	struct Fit {
+		Lens lens;
+		double panSeen = 0;
+		double tiltSeen = 0;
+		double error = 0;
+	};
+
+	void add(const Shift &shift, double before, double after);
+	void clear() { samples.clear(); }
+	size_t size() const { return samples.size(); }
+	Fit fit(const Position &position, const Lens &belief, double certainty) const;
+
+private:
+	struct Sample {
+		double before, after, pan, tilt;
+	};
+	std::deque<Sample> samples;
+};
 
 class Steering {
 public:
@@ -32,13 +54,14 @@ public:
 	void setLens(const Lens &lens);
 	const Lens &lens() const { return optics; }
 
+	void start();
 	void aim(double time, double x, double y, const Position &position);
 	void release();
 	void learn(const Shift &shift, double before, double after, const Position &position);
 	Motion decide(double now, const Position &position);
 	Shift expected(double before, double after, const Position &position) const;
-	bool panReversed() const { return pan.reversed(); }
-	bool tiltReversed() const { return tilt.reversed(); }
+	bool panReversed() const { return backwardsPan > 4; }
+	bool tiltReversed() const { return backwardsTilt > 4; }
 
 private:
 	struct Axis {
@@ -46,25 +69,26 @@ private:
 		double speed = 0;
 		double seen = -1;
 		bool moving = false;
-		double agreement = 0;
-		double evidence = 0;
-		double travelled = 0;
 
 		void sight(double time, double bearing);
+		void rescale(double position, double ratio);
 		double urgency(double now, double position, double freedom);
 		double rate(double now, double position) const;
-		void learn(double &gain, double moved, double steps);
-		bool reversed() const;
 		double ahead(double now) const;
 	};
 
 	Framing framing;
 	Lens optics;
+	Response response;
 	Axis pan, tilt;
 	Motion last;
 	double lastTime = 0;
 	double axisSince = 0;
 	double unsteady = -10;
+	double moved = 0;
+	double measured = 0;
+	int backwardsPan = 0;
+	int backwardsTilt = 0;
 	bool onPan = true;
 };
 
@@ -74,35 +98,27 @@ public:
 
 	explicit Calibration(double start) : legStart(start), start(start) {}
 
-	Motion decide(double now);
+	Motion decide(double now) const;
 	void observe(const Shift &shift, double before, double after);
-	void finishLeg(double now, const Position &position);
+	void advance(double now, const Position &position);
 	State state() const { return progress; }
 	const Lens &lens() const { return result; }
 	bool panReversed() const { return reversed[0]; }
 	bool tiltReversed() const { return reversed[1]; }
 
 private:
-	struct Sample {
-		double before, after, moved;
-	};
-	struct Fit {
-		double gain, delay, error;
-	};
-
-	double duration() const;
-	Fit fit(const Position &position) const;
+	double duration() const { return size < 2 ? 0.25 : 0.5; }
 
 	static constexpr double settle = 0.9;
 	State progress = State::Running;
 	Lens result;
+	Response response;
 	bool reversed[2]{};
-	std::vector<Sample> samples;
+	double delays[2]{};
 	int missing = 0;
 	int axis = 0;
 	int size = 0;
 	int direction = 1;
 	double legStart;
 	double start;
-	double delays[2]{};
 };

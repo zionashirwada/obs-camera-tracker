@@ -99,11 +99,15 @@ jobs:
           if ($run.ExitCode) { exit $run.ExitCode }
           Copy-Item symbols\camera-tracker.pdb C:\ProgramData\obs-studio\plugins\camera-tracker\bin\64bit
           Get-ChildItem -Recurse C:\ProgramData\obs-studio\plugins | Select-Object FullName, Length | Format-Table -AutoSize
+      - name: Check that this OBS has everything the plugin needs
+        shell: pwsh
+        run: |
+          pip install --quiet websocket-client pillow pywin32 pyserial pefile
+          python tests\windows\check_imports.py C:\ProgramData\obs-studio\plugins\camera-tracker\bin\64bit\camera-tracker.dll obs
       - name: Run in OBS
         shell: pwsh
         run: |
-          pip install --quiet websocket-client pillow pywin32 pyserial
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Continue
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null
           python tests\windows\drive_obs.py obs ${{ matrix.obs }} results
       - uses: actions/upload-artifact@v7
         if: always()

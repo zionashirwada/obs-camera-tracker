@@ -8,12 +8,59 @@ namespace {
 constexpr double pull = 2.2;
 constexpr double longestGuess = 0.5;
 constexpr double dwell = 0.16;
+constexpr double quickestStart = 1.2;
+constexpr double quickestStop = 4;
+constexpr double carefulSpeed = 0.2;
+constexpr double noise = 0.001;
+constexpr double leastGain = 0.0001;
+constexpr double mostGain = 0.05;
+constexpr double slowest = Rig::speeds[0];
 
-double limited(double from, double to, double most)
+double toward(double from, double to, double up, double down)
 {
+	const bool slowing = std::abs(to) < std::abs(from) || from * to < 0;
+	const double most = slowing ? down : up;
 	return std::clamp(to, from - most, from + most);
 }
 
+}
+
+void Response::add(const Shift &shift, double before, double after)
+{
+	samples.push_back({before, after, -shift.x, shift.y});
+	while (samples.size() > 150 || samples.front().after < after - 6)
+		samples.pop_front();
+}
+
+Response::Fit Response::fit(const Position &position, const Lens &belief, double certainty) const
+{
+	Fit best{belief, 0, 0, 1e300};
+	const double panBase = std::pow(certainty / belief.pan, 2), tiltBase = std::pow(certainty / belief.tilt, 2);
+	for (double delay = 0.04; delay < 0.7; delay += 0.01) {
+		double panSteps = panBase, panBoth = panBase * belief.pan;
+		double tiltSteps = tiltBase, tiltBoth = tiltBase * belief.tilt;
+		double moves = panBoth * belief.pan + tiltBoth * belief.tilt;
+		double panSeen = 0, tiltSeen = 0, seen = 0;
+		for (auto sample = samples.rbegin(); sample != samples.rend() && seen < 1.2; ++sample) {
+			const Motion from = position(sample->before - delay), to = position(sample->after - delay);
+			const double panned = to.pan - from.pan, tilted = to.tilt - from.tilt;
+			const double weight = std::exp(-seen / 0.4);
+			panSteps += weight * panned * panned;
+			panBoth += weight * panned * sample->pan;
+			tiltSteps += weight * tilted * tilted;
+			tiltBoth += weight * tilted * sample->tilt;
+			moves += weight * (sample->pan * sample->pan + sample->tilt * sample->tilt);
+			panSeen += std::abs(sample->pan);
+			tiltSeen += std::abs(sample->tilt);
+			seen += std::abs(sample->pan) + std::abs(sample->tilt);
+		}
+		const double panGain = panSteps > 0 ? panBoth / panSteps : 0, tiltGain = tiltSteps > 0 ? tiltBoth / tiltSteps : 0;
+		const double surprise = certainty > 0 ? std::pow((delay - belief.delay) / 0.08, 2) * noise * noise : 0;
+		const double error = moves - panGain * panBoth - tiltGain * tiltBoth;
+		if (error + surprise < best.error)
+			best = {{panGain, tiltGain, delay}, panSeen, tiltSeen, error + surprise};
+	}
+	return best;
 }
 
 double Steering::Axis::ahead(double now) const
@@ -37,10 +84,14 @@ void Steering::Axis::sight(double time, double bearing)
 	seen = time;
 }
 
+void Steering::Axis::rescale(double position, double ratio)
+{
+	place = position + (place - position) * ratio;
+}
+
 double Steering::Axis::urgency(double now, double position, double freedom)
 {
-	const double error = ahead(now) - position;
-	const double away = std::abs(error) / freedom;
+	const double away = std::abs(ahead(now) - position) / freedom;
 	const bool walking = std::abs(speed) * 0.8 > freedom;
 	if (!moving)
 		moving = away > 1;
@@ -54,27 +105,6 @@ double Steering::Axis::rate(double now, double position) const
 	return speed + pull * (ahead(now) - position);
 }
 
-void Steering::Axis::learn(double &gain, double moved, double steps)
-{
-	const double prior = 0.05 / gain;
-	if (evidence == 0) {
-		evidence = prior * prior;
-		agreement = gain * evidence;
-	}
-	const double keep = std::exp(-std::abs(steps * gain) / 0.4);
-	evidence = evidence * keep + steps * steps;
-	agreement = agreement * keep + moved * steps;
-	travelled = std::min(1.0, travelled + std::abs(steps * gain));
-	const double estimate = agreement / evidence;
-	if (estimate > 0)
-		gain = std::clamp(estimate, 0.0002, 0.05);
-}
-
-bool Steering::Axis::reversed() const
-{
-	return travelled > 0.05 && agreement < 0;
-}
-
 void Steering::configure(const Framing &next)
 {
 	framing = next;
@@ -83,8 +113,16 @@ void Steering::configure(const Framing &next)
 void Steering::setLens(const Lens &next)
 {
 	optics = next;
-	pan = {};
-	tilt = {};
+	response.clear();
+	start();
+}
+
+void Steering::start()
+{
+	release();
+	moved = measured = 0;
+	backwardsPan = backwardsTilt = 0;
+	last = {};
 }
 
 void Steering::aim(double time, double x, double y, const Position &position)
@@ -113,24 +151,35 @@ void Steering::learn(const Shift &shift, double before, double after, const Posi
 {
 	if (!shift.measured)
 		return;
-	const Motion from = position(before - optics.delay), to = position(after - optics.delay);
-	const Motion early = position(before - optics.delay - 0.1), late = position(after - optics.delay + 0.1);
-	const double panned = to.pan - from.pan, tilted = to.tilt - from.tilt;
-	const bool still = early == late;
-	if (still && std::abs(shift.x) + std::abs(shift.y) > 0.006f)
-		unsteady = after;
+	const bool still = position(before - 0.7) == position(after);
+	if (still) {
+		if (std::abs(shift.x) + std::abs(shift.y) > 0.006f)
+			unsteady = after;
+		return;
+	}
 	if (after - unsteady < 1)
 		return;
-	const double wide = after - before;
-	const auto steady = [&](double first, double a, double b, double end) {
-		const double middle = (b - a) / wide;
-		return std::abs(middle) > 1 && std::abs((a - first) / 0.1 - middle) < std::abs(middle) * 0.4 &&
-		       std::abs((end - b) / 0.1 - middle) < std::abs(middle) * 0.4;
+	response.add(shift, before, after);
+	const Response::Fit found = response.fit(position, optics, 0.01);
+	const bool seePan = found.panSeen > 0.02, seeTilt = found.tiltSeen > 0.02;
+	measured = std::max(found.panSeen, found.tiltSeen);
+	backwardsPan = seePan && found.lens.pan < 0 ? backwardsPan + 1 : 0;
+	backwardsTilt = seeTilt && found.lens.tilt < 0 ? backwardsTilt + 1 : 0;
+
+	const Lens old = optics;
+	const auto adopt = [](double &gain, double value) {
+		if (value > 0)
+			gain = std::clamp(value, leastGain, mostGain);
 	};
-	if (steady(early.pan, from.pan, to.pan, late.pan))
-		pan.learn(optics.pan, -shift.x, panned);
-	if (steady(early.tilt, from.tilt, to.tilt, late.tilt))
-		tilt.learn(optics.tilt, shift.y, tilted);
+	if (seePan)
+		adopt(optics.pan, found.lens.pan);
+	if (seeTilt)
+		adopt(optics.tilt, found.lens.tilt);
+	if (seePan || seeTilt)
+		optics.delay += 0.3 * (found.lens.delay - optics.delay);
+	const Motion here = position(after - optics.delay);
+	pan.rescale(here.pan, old.pan / optics.pan);
+	tilt.rescale(here.tilt, old.tilt / optics.tilt);
 }
 
 Motion Steering::decide(double now, const Position &position)
@@ -138,14 +187,23 @@ Motion Steering::decide(double now, const Position &position)
 	const double elapsed = std::clamp(now - lastTime, 0.0, 0.1);
 	lastTime = now;
 	const Motion here = position(now);
-	const double top = Rig::speeds[std::clamp(framing.topSpeed, 1, 9) - 1];
 	const auto urgency = [&](Axis &axis, bool follow, double at, double gain) {
 		return follow && axis.seen >= 0 ? axis.urgency(now, at, framing.freedom / gain) : 0;
 	};
 	const double panNeed = urgency(pan, framing.pan, here.pan, optics.pan);
 	const double tiltNeed = urgency(tilt, framing.tilt, here.tilt, optics.tilt);
-	Motion want{panNeed > 0 ? std::clamp(pan.rate(now, here.pan), -top, top) : 0,
-		    tiltNeed > 0 ? std::clamp(tilt.rate(now, here.tilt), -top, top) : 0};
+
+	moved += last.moving() ? elapsed : 0;
+	const bool careful = measured < 0.02 && moved < 1;
+	const double top = Rig::speeds[std::clamp(framing.topSpeed, 1, 9) - 1];
+	const auto rate = [&](const Axis &axis, double need, double at, double gain) {
+		if (need <= 0)
+			return 0.0;
+		const double most = std::max(slowest, careful ? std::min(top, carefulSpeed / gain) : top);
+		const double ideal = std::clamp(axis.rate(now, at), -most, most);
+		return std::abs(ideal) < slowest ? std::copysign(slowest, axis.ahead(now) - at) : ideal;
+	};
+	Motion want{rate(pan, panNeed, here.pan, optics.pan), rate(tilt, tiltNeed, here.tilt, optics.tilt)};
 
 	if (framing.sketch == Sketch::Original) {
 		const double mine = onPan ? panNeed : tiltNeed, other = onPan ? tiltNeed : panNeed;
@@ -156,20 +214,19 @@ Motion Steering::decide(double now, const Position &position)
 		(onPan ? want.tilt : want.pan) = 0;
 	}
 
-	const double gentle = 2500 * elapsed;
-	last = {limited(last.pan, want.pan, gentle), limited(last.tilt, want.tilt, gentle)};
+	const auto ease = [&](double from, double to, double gain) {
+		if (std::abs(from) < slowest && to != 0)
+			from = std::copysign(slowest, to);
+		return toward(from, to, elapsed * quickestStart / gain, elapsed * quickestStop / gain);
+	};
+	last = {ease(last.pan, want.pan, optics.pan), ease(last.tilt, want.tilt, optics.tilt)};
 	if (framing.sketch == Sketch::Original)
 		(onPan ? last.tilt : last.pan) = 0;
-	const auto usable = [](double rate) { return std::abs(rate) < Rig::speeds[0] * 0.6 ? 0 : rate; };
+	const auto usable = [](double value) { return std::abs(value) < slowest * 0.8 ? 0 : value; };
 	return {usable(last.pan), usable(last.tilt)};
 }
 
-double Calibration::duration() const
-{
-	return size < 2 ? 0.25 : 0.5;
-}
-
-Motion Calibration::decide(double now)
+Motion Calibration::decide(double now) const
 {
 	static constexpr int speeds[] = {2, 4, 6, 7};
 	if (progress != State::Running || now - legStart > duration())
@@ -183,63 +240,37 @@ void Calibration::observe(const Shift &shift, double before, double after)
 	if (before < start)
 		return;
 	if (shift.measured)
-		samples.push_back({before, after, axis == 0 ? -shift.x : shift.y});
+		response.add(shift, before, after);
 	else
 		missing++;
 }
 
-Calibration::Fit Calibration::fit(const Position &position) const
-{
-	Fit best{0, 0, 1e9};
-	for (double delay = 0; delay < 0.8; delay += 0.01) {
-		double both = 0, steps = 0, moves = 0;
-		for (const Sample &sample : samples) {
-			const Motion from = position(sample.before - delay), to = position(sample.after - delay);
-			const double travelled = axis == 0 ? to.pan - from.pan : to.tilt - from.tilt;
-			both += sample.moved * travelled;
-			steps += travelled * travelled;
-			moves += sample.moved * sample.moved;
-		}
-		if (steps == 0 || moves == 0)
-			continue;
-		const double gain = both / steps;
-		const double error = (moves - gain * both) / moves;
-		if (error < best.error)
-			best = {gain, delay, error};
-	}
-	return best;
-}
-
-void Calibration::finishLeg(double now, const Position &position)
+void Calibration::advance(double now, const Position &position)
 {
 	if (progress != State::Running || now - legStart < duration() + settle)
 		return;
-	if (missing > static_cast<int>(samples.size())) {
+	legStart = now;
+	direction = -direction;
+	if (direction < 0)
+		return;
+
+	if (missing > static_cast<int>(response.size())) {
 		progress = State::NoDetail;
 		return;
 	}
-	legStart = now;
-	if (direction > 0) {
-		direction = -1;
-		return;
-	}
-	direction = 1;
-
-	double moved = 0;
-	for (const Sample &sample : samples)
-		moved += std::abs(sample.moved);
-	const Fit found = fit(position);
-	const bool clear = moved > 0.05 && found.error < 0.35;
-	samples.clear();
+	const Response::Fit found = response.fit(position, result, 0);
+	const double seen = axis == 0 ? found.panSeen : found.tiltSeen;
+	response.clear();
 	missing = 0;
-	if (!clear) {
+	if (seen < 0.05) {
 		if (++size > 3)
 			progress = State::NoMovement;
 		return;
 	}
-	(axis == 0 ? result.pan : result.tilt) = std::abs(found.gain);
-	reversed[axis] = found.gain < 0;
-	delays[axis] = found.delay;
+	const double gain = axis == 0 ? found.lens.pan : found.lens.tilt;
+	(axis == 0 ? result.pan : result.tilt) = std::abs(gain);
+	reversed[axis] = gain < 0;
+	delays[axis] = found.lens.delay;
 	size = 0;
 	if (++axis == 2) {
 		result.delay = (delays[0] + delays[1]) / 2;

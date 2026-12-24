@@ -33,7 +33,7 @@ void Travel::change(const Motion &rate, double time)
 	if (last.rate == rate)
 		return;
 	legs.push_back({time, last.at(time), rate});
-	while (legs.size() > 2 && legs[1].start < time - 3)
+	while (legs.size() > 2 && legs[1].start < time - 10)
 		legs.pop_front();
 }
 
