@@ -37,7 +37,7 @@ jobs:
         shell: cmd
         run: |
           set PATH=%CD%\build\_deps\qt-src\bin;%PATH%
-          ctest --test-dir build --output-on-failure
+          ctest --test-dir build --output-on-failure --timeout 60
       - name: Package
         shell: pwsh
         run: |
