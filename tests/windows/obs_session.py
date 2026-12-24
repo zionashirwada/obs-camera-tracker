@@ -162,7 +162,7 @@ class Obs:
         loaded = [win32process.GetModuleFileNameEx(process, module) for module in win32process.EnumProcessModules(process)]
         path = next(path for path in loaded if path.lower().endswith("msvcp140.dll"))
         version = win32api.GetFileVersionInfo(path, "\\")
-        return f"{path} {version['FileVersionMS'] >> 16}.{version['FileVersionMS'] & 0xFFFF}.{version['FileVersionLS'] >> 16}"
+        return f"{path} {version['FileVersionMS'] >> 16}.{version['FileVersionMS'] & 0xFFFF}.{version['FileVersionLS'] >> 16 & 0xFFFF}"
 
     def resize(self, width, height):
         win32gui.SetWindowPos(self.window, win32con.HWND_TOPMOST, 0, 0, width, height, 0)
@@ -224,7 +224,7 @@ class Obs:
     def wait_for(self, text, seconds, since=0):
         deadline = time.time() + seconds
         while time.time() < deadline:
-            if text in self.log()[since:]:
+            if re.search(text, self.log()[since:]):
                 return
             time.sleep(0.2)
         said = [line for line in self.log()[since:].splitlines() if "[camera-tracker]" in line]

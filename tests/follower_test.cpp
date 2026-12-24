@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <map>
+#include <optional>
 #include <random>
 
 struct Actor {
@@ -28,10 +29,13 @@ public:
 	double frameEvery = 0.066;
 	double thinking = 0.03;
 	bool panBackwards = false;
+	double furthest = 1e9;
 	bool pictures = true;
 	int scenery = 0;
 	bool plain = false;
 	std::function<double(double)> zoom = [](double) { return 1.0; };
+	std::function<double(double)> shows = [](double at) { return at; };
+	std::optional<std::pair<double, double>> otherCamera;
 	double time = 5;
 	int commands = 0;
 
@@ -41,6 +45,7 @@ public:
 	{
 		for (const double end = time + seconds; time < end; time += 0.005) {
 			rig.advance(time);
+			rig.pan = std::min(rig.pan, furthest);
 			history.push_back({rig.pan, rig.tilt});
 			if (pictures && time >= nextFrame) {
 				waiting.push_back(render());
@@ -88,15 +93,18 @@ private:
 
 	std::pair<double, double> pointing(double at) const
 	{
+		if (otherCamera)
+			return *otherCamera;
 		const size_t index = static_cast<size_t>(std::clamp((at - 5) / 0.005, 0.0, history.size() - 1.0));
 		return {history[index].first * panGain, -history[index].second * tiltGain};
 	}
 
 	Box place(const Actor &actor, double taken) const
 	{
-		const auto [pan, tilt] = pointing(taken - delay);
-		const double wide = zoom(taken - delay);
-		const double x = 0.5 + wide * (actor.x(taken - delay) - pan), y = 0.5 + wide * (actor.y(taken - delay) - 0.1 - tilt);
+		const double at = shows(taken) - delay;
+		const auto [pan, tilt] = pointing(at);
+		const double wide = zoom(at);
+		const double x = 0.5 + wide * (actor.x(at) - pan), y = 0.5 + wide * (actor.y(at) - 0.1 - tilt);
 		const double across = 0.03 * wide * actor.size, down = 0.07 * wide * actor.size;
 		return {static_cast<float>(x - across), static_cast<float>(y - down), static_cast<float>(x + across),
 			static_cast<float>(y + down)};
@@ -127,18 +135,20 @@ private:
 	Frame render()
 	{
 		Frame frame{width, height, time, std::vector<uint8_t>(width * height * 4)};
-		const auto [pan, tilt] = pointing(time - delay);
-		const double wide = zoom(time - delay);
+		const double at = shows(time) - delay;
+		const auto [pan, tilt] = pointing(at);
+		const double wide = zoom(at);
 		const double left = wallWidth / 2.0 + (pan - 0.5 / wide) * width, top = wallHeight / 2.0 + (tilt - 0.5 / wide) * height;
-		const std::vector<float> &from = wall(scenery);
+		const std::vector<float> &from = wall(otherCamera ? 2 : scenery);
 		std::vector<Box> bodies;
 		for (const Actor &actor : actors)
-			if (actor.there(time - delay) && !scenery) {
+			if (actor.there(at) && !scenery) {
 				const Box head = place(actor, time);
 				bodies.push_back(head);
 				bodies.push_back({head.left - 0.05f, head.bottom, head.right + 0.05f, 1});
 			}
 		std::uniform_real_distribution<float> grain(-3, 3);
+		std::mt19937 noise(static_cast<unsigned>(at * 10000));
 		for (int y = 0; y < height; y++)
 			for (int x = 0; x < width; x++) {
 				const double wx = std::clamp(left + x / wide, 0.0, wallWidth - 2.0), wy = std::clamp(top + y / wide, 0.0, wallHeight - 2.0);
@@ -152,7 +162,7 @@ private:
 				for (const Box &body : bodies)
 					if (body.contains((x + 0.5f) / width, (y + 0.5f) / height))
 						value = 200;
-				const auto level = static_cast<uint8_t>(std::clamp(value + grain(random), 0.f, 255.f));
+				const auto level = static_cast<uint8_t>(std::clamp(value + grain(noise), 0.f, 255.f));
 				uint8_t *to = &frame.bgra[(static_cast<size_t>(y) * width + x) * 4];
 				to[0] = to[1] = to[2] = level;
 				to[3] = 255;
@@ -182,7 +192,7 @@ private:
 				for (const Actor &actor : actors) {
 					const Box head = place(actor, frame.time).moved(jitter(random), jitter(random));
 					const Box body = {head.left - 0.05f, head.top, head.right + 0.05f, 1};
-					if (!actor.there(frame.time - delay) || scenery)
+					if (!actor.there(shows(frame.time) - delay) || scenery)
 						continue;
 					if (Box{0, 0, 1, 1}.contains(head.centreX(), head.centreY()))
 						found.push_back({head, 0.9f, head, body});
@@ -252,6 +262,21 @@ static void keepsUpWithSomeoneWalking()
 	CHECK(boxError / boxes < 0.004);
 }
 
+static void keepsUpWhenTheVideoStutters()
+{
+	Studio s;
+	s.shows = [](double time) { return time - std::max(0.0, std::fmod(time - 5, 1.3) - 0.8); };
+	s.actors = {{1, [](double time) { return 0.6 * std::sin((time - 5) * 0.4); }}};
+	s.follower.start();
+	s.run(1);
+	for (int i = 0; i < 600; i++) {
+		s.run(0.05);
+		CHECK(s.follower.state().visible && !s.follower.state().stuck);
+		CHECK(std::abs(s.offCentre(1)) < 0.25);
+	}
+	CHECK(std::abs(s.follower.lens().pan / s.panGain - 1) < 0.15);
+}
+
 static void followsWhoeverIsClicked()
 {
 	Studio s;
@@ -300,6 +325,7 @@ static void staysCalmWhenTheLensIsZoomedInFrontOfAPlainWall()
 {
 	Studio s;
 	s.plain = true;
+	s.delay = 0.35;
 	double lens = 1, place = 0.1;
 	s.zoom = [&](double) { return lens; };
 	s.actors = {{1, [&](double) { return place; }}, standing(2, 0.04)};
@@ -318,7 +344,7 @@ static void staysCalmWhenTheLensIsZoomedInFrontOfAPlainWall()
 	s.follower.start();
 	CHECK(settles(1));
 	glide(s.actors[0].size, 0.25);
-	glide(place, 0.35);
+	place = 0.4;
 	CHECK(settles(1));
 	glide(s.actors[0].size, 1);
 	glide(lens, 3);
@@ -377,6 +403,62 @@ static void holdsStillWhenThePictureIsSwitched()
 	s.run(0.4);
 	CHECK(s.still(3));
 	CHECK(!s.follower.state().visible);
+}
+
+static void turnsOnlyALittleWhenAnotherCameraIsShown()
+{
+	for (const bool plain : {false, true}) {
+		Studio s;
+		s.actors = {standing(1, 0.2)};
+		s.follower.start();
+		s.run(6);
+		const double learned = s.follower.lens().pan, from = s.rig.pan;
+		s.plain = plain;
+		s.otherCamera = {{-0.1, 0}};
+		s.run(40);
+		CHECK(s.follower.state().tracking && s.follower.state().stuck);
+		CHECK(std::abs(s.rig.pan - from) * s.panGain < (plain ? 8 : 0.45));
+		CHECK(s.still(5));
+		CHECK(std::abs(s.follower.lens().pan / learned - 1) < 0.05);
+
+		s.plain = false;
+		s.otherCamera = {};
+		s.actors = {standing(1, s.rig.pan * s.panGain + 0.3)};
+		s.run(6);
+		CHECK(!s.follower.state().stuck && s.follower.state().visible && std::abs(s.offCentre(1)) < 0.12);
+	}
+}
+
+static void goesBackFromTheEndOfItsTravel()
+{
+	Studio s;
+	s.furthest = 60;
+	double place = 0.3;
+	s.actors = {{1, [&](double) { return place; }}};
+	s.follower.start();
+	s.run(12);
+	CHECK(s.rig.pan == s.furthest && s.follower.state().stuck);
+	CHECK(s.follower.state().tracking && std::abs(s.follower.lens().pan / s.panGain - 1) < 0.2);
+	for (; place > -0.1; place -= 0.01)
+		s.run(0.05);
+	s.run(6);
+	CHECK(!s.follower.state().stuck && std::abs(s.offCentre(1)) < 0.12);
+}
+
+static void followsLongWalksInFrontOfAPlainWall()
+{
+	for (const auto &[speed, widths] : {std::pair(0.3, 9.0), std::pair(0.6, 5.0)}) {
+		Studio s;
+		s.plain = true;
+		const auto walked = [speed = speed](double time) { return time < 2 ? speed * time * time / 4 : speed * (time - 1); };
+		s.actors = {{1, [&, widths = widths](double time) { return 0.3 + std::min(widths, walked(std::max(0.0, time - 10))); }}};
+		s.follower.start();
+		s.run(5);
+		while (s.actors[0].x(s.time) < widths + 0.3) {
+			s.run(0.1);
+			CHECK(!s.follower.state().stuck && std::abs(s.offCentre(1)) < 0.3);
+		}
+	}
 }
 
 static void stopsWhenPicturesStop()
@@ -497,12 +579,16 @@ int main()
 {
 	bringsThePersonToTheMiddle();
 	keepsUpWithSomeoneWalking();
+	keepsUpWhenTheVideoStutters();
 	followsWhoeverIsClicked();
 	waitsForTheLockedPerson();
 	staysCalmWhenTheLensIsZoomedInFrontOfAPlainWall();
 	copesWithASlowComputer();
 	goesOnlyWhereThePersonWasLastSeen();
 	holdsStillWhenThePictureIsSwitched();
+	turnsOnlyALittleWhenAnotherCameraIsShown();
+	goesBackFromTheEndOfItsTravel();
+	followsLongWalksInFrontOfAPlainWall();
 	stopsWhenPicturesStop();
 	stopAndPauseGiveUpTheCamera();
 	unlockingKeepsFollowingTheSamePerson();

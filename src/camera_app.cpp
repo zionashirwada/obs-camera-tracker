@@ -414,8 +414,10 @@ void CameraApp::watch()
 		if (health != Health::Ready)
 			health = Health::Loading;
 		try {
-			follower.look(frame, eyes, rig.travel());
+			const bool looked = follower.look(frame, eyes, rig.travel());
 			waitingSince = now();
+			if (!looked)
+				continue;
 		} catch (const std::exception &problem) {
 			waitingSince = now();
 			blog(LOG_ERROR, "[camera-tracker] tracking stopped: %s", problem.what());
@@ -488,6 +490,8 @@ Status CameraApp::status() const
 	if (now.picking)
 		return say(Tone::Busy, inPreview ? "Click a person in Preview" : "Put the camera in Preview first");
 	if (now.tracking) {
+		if (now.stuck)
+			return say(Tone::Bad, "On hold, the picture does not follow the motors");
 		if (now.visible)
 			return say(Tone::Good, now.locked ? "Following the locked person" : "Following");
 		if (now.searching && now.locked && !now.recognisable)

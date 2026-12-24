@@ -10,6 +10,7 @@ constexpr double shortestPatience = 1;
 constexpr double longestPatience = 3;
 constexpr double longestGuess = 0.25;
 constexpr double unseen = 0.3;
+constexpr double longestStall = 1;
 
 Position along(const Travel &travel)
 {
@@ -66,7 +67,7 @@ void Follower::pause()
 {
 	std::lock_guard lock(mutex);
 	calibration.reset();
-	now.tracking = now.calibrating = driving = false;
+	now.tracking = now.calibrating = now.stuck = driving = false;
 	now.note = Note::None;
 }
 
@@ -147,10 +148,16 @@ void Follower::finish()
 	now.calibrating = false;
 }
 
-void Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
+bool Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
 {
 	const Position position = along(travel);
-	Glance glance{frame.time, luma(frame, glanceWidth, glanceHeight), {}};
+	Glance glance{frame.time, luma(frame, glanceWidth, glanceHeight), {}, false};
+	glance.live = before.time > 0 && glance.picture.pixels != before.picture.pixels;
+	if (before.live && !glance.live && frame.time - before.time < longestStall) {
+		std::lock_guard lock(mutex);
+		if (!fresh)
+			return false;
+	}
 	std::vector<Person> found = eyes.people(frame);
 	for (const Person &person : found) {
 		glance.crowd.push_back(person.head);
@@ -159,7 +166,7 @@ void Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
 	}
 	std::erase_if(found, [](const Person &person) { return person.score == 0; });
 
-	bool choose;
+	bool choose, stuck;
 	{
 		std::lock_guard lock(mutex);
 		if (std::exchange(fresh, false)) {
@@ -173,6 +180,7 @@ void Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
 			now.picking = true;
 		}
 		choose = now.tracking;
+		stuck = now.stuck;
 	}
 
 	Shift shift;
@@ -188,10 +196,17 @@ void Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
 		}
 	}
 	tracker.update(frame.time, found, shift, choose, [&](const Box &head) { return eyes.identity(frame, head); });
+	const bool elsewhere = stuck && !stuckOn.pixels.empty() && measureShift(stuckOn, glance.picture, glance.crowd).cut;
+	if (!stuck || elsewhere)
+		stuckOn = {};
+	else if (stuckOn.pixels.empty())
+		stuckOn = glance.picture;
 
 	std::lock_guard lock(mutex);
 	if (fresh || !now.active())
-		return;
+		return true;
+	if (elsewhere)
+		steering.trust();
 	patience = std::clamp(steady ? 3 * gap : 0, shortestPatience, longestPatience);
 	if (steady && calibration)
 		calibration->observe(shift, before.time, frame.time);
@@ -220,6 +235,7 @@ void Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
 	now.recognisable = tracker.recognisable();
 	shown = {frame.time, tracker.people(), id};
 	before = std::move(glance);
+	return true;
 }
 
 std::optional<Motion> Follower::steer(double time, const Travel &travel)
@@ -238,7 +254,9 @@ std::optional<Motion> Follower::steer(double time, const Travel &travel)
 		if (time - shown.time > patience)
 			steering.release();
 		driving = true;
-		return steering.decide(time, position);
+		const Motion motion = steering.decide(time, position);
+		now.stuck = steering.stuck();
+		return motion;
 	}
 	return std::exchange(driving, false) ? std::optional<Motion>(Motion{}) : std::nullopt;
 }

@@ -36,7 +36,7 @@ Green is the person being followed, amber is someone you can click, grey is ever
 - After changing the lens zoom a lot, the first moves can be too long or too short. It learns the new zoom within a few moves by watching the background. **Calibrate** does the same at once.
 - In front of a plain wall or curtain there is no background to learn from. Turn the camera to something busier, click **Calibrate** with the zoom you use, and turn it back.
 - If a locked person was only ever seen from behind and then leaves the picture, there is no face to recognise. The camera holds still and asks you to lock them again.
-- If the ATEM switches to another input, the camera holds still.
+- If the ATEM shows another camera, this one moves a little at most and then waits. It carries on when its own picture is back.
 - On OBS 30.2 to 31.0 the boxes only line up while the Preview is set to **Scale to Window**.
 - The boxes are switched off on OBS 34 and newer until the plugin has been checked there. Everything else keeps working.
 
@@ -60,6 +60,7 @@ It has been tested on a simulated Nano, not yet on a real one. Keep a copy of yo
 | Pan (or Tilt) goes the wrong way | Tick or untick **Reverse**, or run **Calibrate** |
 | Calibration needs a brighter or busier picture | Point the camera at something with more detail than a plain wall |
 | The picture did not move | The commands do not reach the motors: check the port, the RS485 cable and the motor power |
+| On hold, the picture does not follow the motors | The ATEM shows another camera, the camera is at the end of its travel, or the commands do not reach the motors. It carries on by itself when its own picture is back. After fixing a cable, press **Stop** and **Start tracking** |
 | This PC is too slow for tracking | It needs a graphics card with DirectX 12 or a faster processor. Close other heavy programs and press **Start tracking** again |
 | Tracking could not start | Send the log: **Help, Log Files, View Current Log**, lines with `[camera-tracker]` |
 

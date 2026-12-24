@@ -130,7 +130,7 @@ static void noticesAReversedMotor()
 	}
 }
 
-static void learnsOnlyFromPicturesThatMove()
+static void learnsFromPicturesThatComeLate()
 {
 	const Position turned = [](double time) { return Motion{100 * std::min(time, 1.0), 0}; };
 	Steering confused, late;
@@ -138,14 +138,21 @@ static void learnsOnlyFromPicturesThatMove()
 		confused.learn({picture < 8 ? 0.008f : -0.006f, 0, true, false}, picture * 0.03, picture * 0.03 + 0.03, turned);
 		CHECK(!confused.panReversed());
 	}
-	Lens learned;
-	for (int picture = 20; picture < 56; picture++) {
-		const bool moves = picture * 0.03 < 1.4;
-		late.learn({moves ? -0.006f : 0, 0, true, false}, picture * 0.03, picture * 0.03 + 0.03, turned);
-		if (moves)
-			learned = late.lens();
+	for (int picture = 0; picture < 80; picture++) {
+		late.learn({picture < 47 ? -0.006f : 0, 0, true, false}, picture * 0.03, picture * 0.03 + 0.03, turned);
+		CHECK(late.lens().pan > 0.0018);
 	}
-	CHECK(learned.delay > 0.25 && late.lens() == learned);
+	CHECK(std::abs(late.lens().pan / 0.002 - 1) < 0.05 && std::abs(late.lens().delay - 0.42) < 0.03);
+
+	const Position longer = [](double time) { return Motion{100 * std::clamp(time - 1, 0.0, 3.0), 0}; };
+	const auto shown = [&](int picture) { return longer(picture * 0.45 - (picture % 3 == 2 ? 0.55 : 0.22)).pan; };
+	Steering uneven;
+	for (int picture = 0; picture < 13; picture++) {
+		uneven.learn({static_cast<float>((shown(picture) - shown(picture + 1)) * 0.002), 0, true, false}, picture * 0.45,
+			     picture * 0.45 + 0.45, longer);
+		CHECK(uneven.lens().pan > 0.0018);
+	}
+	CHECK(std::abs(uneven.lens().pan / 0.002 - 1) < 0.1);
 }
 
 static void stopsWhenThePersonIsLost()
@@ -253,7 +260,7 @@ int main()
 	survivesAZoom();
 	worksWithoutAVisibleBackground();
 	noticesAReversedMotor();
-	learnsOnlyFromPicturesThatMove();
+	learnsFromPicturesThatComeLate();
 	stopsWhenThePersonIsLost();
 	learnsThePictureDelay();
 	smoothSketchMovesBothTogether();

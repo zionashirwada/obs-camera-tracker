@@ -153,6 +153,18 @@ static void waitsForTheFaceAfterACut()
 	CHECK(s.followed() == 1);
 }
 
+static void recognisesSomeoneWhoJumpsInThePicture()
+{
+	Stage s;
+	s.actors = {{1, 0.3f}, {2, 0.8f}};
+	s.run(0.5);
+	CHECK(s.lock(0.3f, 0.4f));
+	s.run(1);
+	s.actors[0].x = 0.55f;
+	s.run(0.5);
+	CHECK(s.followed() == 1);
+}
+
 static void survivesShortGapsAndTurningAround()
 {
 	Stage s;
@@ -185,6 +197,19 @@ static void holdsWhenLockedFromBehindAndLost()
 	s.actors = {{2, 0.4f}};
 	s.run(10);
 	CHECK(s.followed() == 0 && s.tracker.searching());
+}
+
+static void choosesAgainAtOnceWhenNoFaceIsKnown()
+{
+	Stage s;
+	s.choose = true;
+	s.actors = {{1, 0.5f}, {2, 0.8f}};
+	s.actors[0].facing = s.actors[1].facing = false;
+	s.run(0.5);
+	CHECK(s.followed() == 1);
+	s.actors.erase(s.actors.begin());
+	s.run(2);
+	CHECK(s.followed() == 2);
 }
 
 static void picksTheSpeakerAndNotTheAudience()
@@ -224,9 +249,11 @@ int main()
 	keepsTheRightPersonWhenTwoCross();
 	neverSwapsToSomeoneElse();
 	waitsForTheFaceAfterACut();
+	recognisesSomeoneWhoJumpsInThePicture();
 	survivesShortGapsAndTurningAround();
 	holdsWhenLockedFromBehindAndLost();
 	picksTheSpeakerAndNotTheAudience();
+	choosesAgainAtOnceWhenNoFaceIsKnown();
 	followsWhileTheCameraPans();
 	std::puts("tracker ok");
 }

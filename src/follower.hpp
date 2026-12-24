@@ -30,6 +30,7 @@ struct Following {
 	bool visible = false;
 	bool searching = false;
 	bool recognisable = false;
+	bool stuck = false;
 	Note note = Note::None;
 
 	bool active() const { return tracking || picking || calibrating || locked; }
@@ -56,7 +57,7 @@ public:
 	void calibrate(double time);
 	std::optional<Learned> calibrated();
 
-	void look(const Frame &frame, const Eyes &eyes, const Travel &travel);
+	bool look(const Frame &frame, const Eyes &eyes, const Travel &travel);
 	std::optional<Motion> steer(double time, const Travel &travel);
 	std::vector<Marked> marks(double time, const Travel &travel) const;
 	Following state() const;
@@ -66,6 +67,7 @@ private:
 		double time = -1;
 		Gray picture;
 		std::vector<Box> crowd;
+		bool live = false;
 	};
 	struct Shown {
 		double time = -1;
@@ -78,6 +80,7 @@ private:
 
 	Tracker tracker;
 	Glance before;
+	Gray stuckOn;
 
 	mutable std::mutex mutex;
 	Following now;

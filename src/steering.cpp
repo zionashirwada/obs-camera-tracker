@@ -16,6 +16,10 @@ constexpr double noise = 0.001;
 constexpr double leastGain = 0.0001;
 constexpr double mostGain = 0.05;
 constexpr double sameSize = 0.15;
+constexpr double latest = 0.5;
+constexpr double longestLeash = 0.15;
+constexpr double leastReaction = 0.0125;
+constexpr double blindTrust = 40;
 constexpr float stirring = 0.0005f;
 constexpr double slowest = Rig::speeds[0];
 
@@ -24,6 +28,18 @@ double toward(double from, double to, double up, double down)
 	const bool slowing = std::abs(to) < std::abs(from) || from * to < 0;
 	const double most = slowing ? down : up;
 	return std::clamp(to, from - most, from + most);
+}
+
+bool unmoved(float due, float moved)
+{
+	return std::abs(due) > 0.004f && std::abs(moved) < std::abs(due) / 20;
+}
+
+double believable(double belief, double seen, double steps, double unproven)
+{
+	if (seen >= belief || steps <= unproven)
+		return std::max(seen, belief);
+	return std::min(belief, seen * steps / (steps - unproven));
 }
 
 }
@@ -37,13 +53,14 @@ void Response::add(const Shift &shift, double before, double after)
 
 Response::Fit Response::fit(const Position &position, const Lens &belief, double certainty) const
 {
-	Fit best{belief, 0, 0, 1e300};
+	Fit best{belief, 0, 0, 1e300, {}};
 	const double panBase = std::pow(certainty / belief.pan, 2), tiltBase = std::pow(certainty / belief.tilt, 2);
 	for (double delay = 0.04; delay < 0.7; delay += 0.01) {
 		double panSteps = panBase, panBoth = panBase * belief.pan;
 		double tiltSteps = tiltBase, tiltBoth = tiltBase * belief.tilt;
 		double moves = panBoth * belief.pan + tiltBoth * belief.tilt;
 		double panSeen = 0, tiltSeen = 0, seen = 0;
+		Motion steps;
 		for (auto sample = samples.rbegin(); sample != samples.rend() && seen < 1.2; ++sample) {
 			const Motion from = position(sample->before - delay), to = position(sample->after - delay);
 			const double panned = to.pan - from.pan, tilted = to.tilt - from.tilt;
@@ -56,12 +73,14 @@ Response::Fit Response::fit(const Position &position, const Lens &belief, double
 			panSeen += std::abs(sample->pan);
 			tiltSeen += std::abs(sample->tilt);
 			seen += std::abs(sample->pan) + std::abs(sample->tilt);
+			steps.pan += std::abs(panned);
+			steps.tilt += std::abs(tilted);
 		}
 		const double panGain = panSteps > 0 ? panBoth / panSteps : 0, tiltGain = tiltSteps > 0 ? tiltBoth / tiltSteps : 0;
-		const double surprise = certainty > 0 ? std::pow((delay - belief.delay) / 0.08, 2) * noise * noise : 0;
+		const double surprise = std::pow((delay - belief.delay) / 0.08, 2) * noise * noise;
 		const double error = moves - panGain * panBoth - tiltGain * tiltBoth;
 		if (error + surprise < best.error)
-			best = {{panGain, tiltGain, delay}, panSeen, tiltSeen, error + surprise};
+			best = {{panGain, tiltGain, delay}, panSeen, tiltSeen, error + surprise, steps};
 	}
 	return best;
 }
@@ -118,6 +137,19 @@ void Steering::Evidence::weigh(bool backwards, float moved, float foreseen)
 	}
 }
 
+void Steering::Leash::weigh(float due, float moved, bool blind)
+{
+	told += blind ? due / blindTrust : due;
+	shown += blind ? 0 : moved;
+	if (std::abs(shown) > leastReaction)
+		*this = {};
+}
+
+bool Steering::Leash::taut() const
+{
+	return std::abs(told) > longestLeash;
+}
+
 void Steering::configure(const Framing &next)
 {
 	framing = next;
@@ -135,6 +167,8 @@ void Steering::start()
 	release();
 	moved = measured = 0;
 	againstPan = againstTilt = {};
+	holding = false;
+	trust();
 	last = {};
 }
 
@@ -168,6 +202,10 @@ void Steering::aim(double time, double x, double y, const Position &position)
 	const Motion then = position(time - optics.delay);
 	pan.sight(time, then.pan + (x - 0.5) / optics.pan);
 	tilt.sight(time, then.tilt + (framing.headHeight - y) / optics.tilt);
+	if (blind && std::abs(x - 0.5) < framing.freedom)
+		panLeash = {};
+	if (blind && std::abs(y - framing.headHeight) < framing.freedom)
+		tiltLeash = {};
 }
 
 void Steering::changePerson()
@@ -195,7 +233,11 @@ Shift Steering::expected(double before, double after, const Position &position) 
 void Steering::learn(const Shift &shift, double before, double after, const Position &position)
 {
 	rhythm = after - before;
-	if (!shift.measured)
+	blind = !shift.measured;
+	const Shift due = expected(before, after, position);
+	panLeash.weigh(due.x, shift.x, blind);
+	tiltLeash.weigh(due.y, shift.y, blind);
+	if (blind || panLeash.taut() || tiltLeash.taut())
 		return;
 	const bool still = position(before - 0.7) == position(after);
 	if (still) {
@@ -205,22 +247,22 @@ void Steering::learn(const Shift &shift, double before, double after, const Posi
 	}
 	if (after - unsteady < 1)
 		return;
-	response.add(shift, before, after);
-	const Shift foreseen = expected(before, after, position);
-	if (std::max({std::abs(shift.x), std::abs(shift.y), std::abs(foreseen.x), std::abs(foreseen.y)}) < stirring)
+	if (unmoved(due.x, shift.x) || unmoved(due.y, shift.y))
 		return;
+	response.add(shift, before, after);
 	const Response::Fit found = response.fit(position, optics, 0.01);
 	const bool seePan = found.panSeen > 0.02, seeTilt = found.tiltSeen > 0.02;
 	measured = std::max(found.panSeen, found.tiltSeen);
-	againstPan.weigh(seePan && found.lens.pan < 0, shift.x, foreseen.x);
-	againstTilt.weigh(seeTilt && found.lens.tilt < 0, shift.y, foreseen.y);
+	againstPan.weigh(seePan && found.lens.pan < 0, shift.x, due.x);
+	againstTilt.weigh(seeTilt && found.lens.tilt < 0, shift.y, due.y);
 	if (!seePan && !seeTilt)
 		return;
+	const Motion told = position(after - found.lens.delay), proven = position(after - found.lens.delay - latest);
 	Lens next = optics;
 	if (seePan && found.lens.pan > 0)
-		next.pan = found.lens.pan;
+		next.pan = believable(optics.pan, found.lens.pan, found.steps.pan, std::abs(told.pan - proven.pan));
 	if (seeTilt && found.lens.tilt > 0)
-		next.tilt = found.lens.tilt;
+		next.tilt = believable(optics.tilt, found.lens.tilt, found.steps.tilt, std::abs(told.tilt - proven.tilt));
 	next.delay += 0.3 * (found.lens.delay - optics.delay);
 	adopt(next, after, position);
 	learned = optics;
@@ -232,11 +274,16 @@ Motion Steering::decide(double now, const Position &position)
 	const double elapsed = std::clamp(now - lastTime, 0.0, 0.1);
 	lastTime = now;
 	const Motion here = position(now);
-	const auto urgency = [&](Axis &axis, bool follow, double at, double gain) {
-		return follow && axis.seen >= 0 ? axis.urgency(now, at, framing.freedom / gain) : 0;
+	holding = false;
+	const auto urgency = [&](Axis &axis, const Leash &leash, int way, bool follow, double at, double gain) {
+		const double need = follow && axis.seen >= 0 ? axis.urgency(now, at, framing.freedom / gain) : 0;
+		if (need == 0 || !leash.taut() || leash.told * way * axis.rate(now, at) < 0)
+			return need;
+		holding = true;
+		return 0.0;
 	};
-	const double panNeed = urgency(pan, framing.pan, here.pan, optics.pan);
-	const double tiltNeed = urgency(tilt, framing.tilt, here.tilt, optics.tilt);
+	const double panNeed = urgency(pan, panLeash, -1, framing.pan, here.pan, optics.pan);
+	const double tiltNeed = urgency(tilt, tiltLeash, 1, framing.tilt, here.tilt, optics.tilt);
 
 	moved += last.moving() ? elapsed : 0;
 	const bool careful = measured < 0.02 && moved < 1;

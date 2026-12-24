@@ -6,6 +6,7 @@ namespace {
 
 constexpr float sure = 0.4f;
 constexpr size_t gallerySize = 12;
+constexpr double unseen = 0.2;
 
 float distance(const Box &a, const Box &b)
 {
@@ -58,9 +59,10 @@ void Tracker::update(double time, const std::vector<Person> &found, const Shift 
 	if (targetId && !target())
 		lose(time);
 	confirm(time, read);
-	if (!targetId && looking)
+	const Track *known = target();
+	if (known ? time - known->seen > unseen : looking)
 		search(time, read);
-	if (!targetId && choose && !chosen && (!looking || time - lost > patience))
+	if (!targetId && choose && !chosen && (!looking || gallery.empty() || time - lost > patience))
 		pick(time);
 	last = time;
 }

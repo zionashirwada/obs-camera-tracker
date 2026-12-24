@@ -35,6 +35,7 @@ public:
 		double panSeen = 0;
 		double tiltSeen = 0;
 		double error = 0;
+		Motion steps;
 	};
 
 	void add(const Shift &shift, double before, double after);
@@ -65,6 +66,8 @@ public:
 	Shift expected(double before, double after, const Position &position) const;
 	bool panReversed() const { return againstPan.convincing(); }
 	bool tiltReversed() const { return againstTilt.convincing(); }
+	bool stuck() const { return holding; }
+	void trust() { panLeash = tiltLeash = {}; }
 
 private:
 	struct Axis {
@@ -86,6 +89,13 @@ private:
 		void weigh(bool backwards, float moved, float foreseen);
 		bool convincing() const { return pictures > 2 && widths > 0.06; }
 	};
+	struct Leash {
+		double told = 0;
+		double shown = 0;
+
+		void weigh(float due, float moved, bool blind);
+		bool taut() const;
+	};
 
 	void adopt(const Lens &next, double time, const Position &position);
 
@@ -104,6 +114,9 @@ private:
 	double measured = 0;
 	double rhythm = 0;
 	Evidence againstPan, againstTilt;
+	Leash panLeash, tiltLeash;
+	bool blind = false;
+	bool holding = false;
 	bool onPan = true;
 };
 
