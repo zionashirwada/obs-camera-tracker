@@ -14,12 +14,12 @@ import win32process
 from pywinauto import Application
 
 from arduino import Arduino
-from obs_session import AMBER, CONFIG, GREEN, Obs, Remote, click, extent, hold, let_go, move, picture, press, scene
+from obs_session import AMBER, CONFIG, GREEN, TOO_SLOW, Obs, Remote, click, extent, hold, let_go, move, picture, press, scene
 
 HEAD = (1269, 626)
 START = (1000, 320)
 WIDTHS_PER_STEP, HEIGHTS_PER_STEP = 0.002, 0.0036
-WORKING = "Following|This PC is too slow"
+WORKING = f"Following|{TOO_SLOW}"
 TEST_APP = pathlib.Path(os.environ["APPDATA"]) / "NextSystems/CameraTracker/config.json"
 
 obs = Obs(*sys.argv[1:4])
@@ -185,7 +185,7 @@ try:
     click(*button(dialog, "Calibrate"))
     time.sleep(1.5)
     obs.picture("calibrating")
-    obs.wait_for("Calibrat", 10, since)
+    obs.wait_for(f"Calibrating|{TOO_SLOW}", 10, since)
     deadline = time.time() + 60
     while time.time() < deadline and not re.search("calibrated:|Calibration needs|did not move", obs.log()[since:]):
         time.sleep(0.5)

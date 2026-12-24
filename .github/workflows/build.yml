@@ -8,6 +8,10 @@ on:
         description: Run on every supported OBS version
         type: boolean
         default: false
+      publish:
+        description: Run on every supported OBS version and publish the installer if everything passes
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.ref }}
@@ -67,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        obs: ${{ fromJSON((inputs.every_obs || github.ref_type == 'tag') && '["30.2.3","31.1.2","32.2.2","33.0.3"]' || '["33.0.3"]') }}
+        obs: ${{ fromJSON((inputs.every_obs || inputs.publish) && '["30.2.3","31.1.2","32.2.2","33.0.3"]' || '["33.0.3"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -144,7 +148,7 @@ jobs:
 
   release:
     needs: [build, obs]
-    if: github.ref_type == 'tag'
+    if: inputs.publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -158,4 +162,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" files/* --title "Camera Tracker ${GITHUB_REF_NAME#v}" --notes "Run the setup file on the PC with OBS (30.2 or newer). First steps: [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install)."
+          version=$(basename files/*-setup.exe | cut -d- -f2)
+          gh release create "v$version" files/* --target "$GITHUB_SHA" --title "Camera Tracker $version" --notes "Run the setup file on the PC with OBS (30.2 or newer). First steps: [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install)."

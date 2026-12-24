@@ -77,6 +77,6 @@ cmake --build build -j
 ctest --test-dir build
 ```
 
-This builds and tests on Windows and macOS. The GitHub workflow builds the installer, then runs the plugin inside real OBS with an emulated Arduino on a virtual serial cable. Run it by hand with **every_obs** to cover each supported OBS version.
+This builds and tests on Windows and macOS. The GitHub workflow builds the installer, then runs the plugin inside real OBS with an emulated Arduino on a virtual serial cable. Run it by hand with **every_obs** to cover each supported OBS version, or with **publish** to also release the installer if everything passes.
 
 People are found with DEIM Wholebody28, faces with YuNet and recognised with SFace. Everything runs on this PC, no picture leaves it. See [NOTICES.txt](NOTICES.txt) for their authors and licences. The plugin itself is GPL 2 or later, like OBS.

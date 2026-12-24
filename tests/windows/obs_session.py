@@ -22,6 +22,7 @@ ctypes.windll.shcore.SetProcessDpiAwareness(2)
 CONFIG = pathlib.Path(os.environ["APPDATA"]) / "obs-studio"
 PICTURES = pathlib.Path(__file__).resolve().parent / "pictures"
 GREEN, AMBER = (46, 219, 102), (255, 191, 38)
+TOO_SLOW = "This PC is too slow"
 
 
 def source(kind, name, settings, **extra):

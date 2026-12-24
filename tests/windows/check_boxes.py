@@ -4,7 +4,7 @@ import time
 import traceback
 
 from arduino import Arduino
-from obs_session import AMBER, GREEN, Obs, click, extent, film, group, picture, scene
+from obs_session import AMBER, GREEN, TOO_SLOW, Obs, click, extent, film, group, picture, scene
 
 HEADS = {"left": (0.157, 0.149, 0.356, 0.581), "right": (0.639, 0.113, 0.847, 0.551)}
 WIDTH, HEIGHT = 768, 432
@@ -113,14 +113,14 @@ def check(name, key, zoom, scrolled, side):
 
     since = obs.mark()
     obs.hotkey("Lock")
-    obs.wait_for("Click a person in Preview", 30, since)
+    obs.wait_for(f"Click a person in Preview|{TOO_SLOW}", 30, since)
     compare(name, shown, {"left": AMBER, "right": AMBER})
 
     box = shown[side]
     since = obs.mark()
     click((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
     try:
-        obs.wait_for("Following the locked person", 12, since)
+        obs.wait_for(f"Following the locked person|{TOO_SLOW}", 12, since)
         compare(f"{name}-{side}", shown, {side: GREEN})
     except AssertionError as problem:
         complain(f"{name}: clicking the {side} person: {problem}")
