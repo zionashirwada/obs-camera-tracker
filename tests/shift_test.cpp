@@ -21,7 +21,9 @@ static Gray view(double left, double top, float gain = 1, double person = -100, 
 		for (int x = 0; x < 160; x++) {
 			const bool body = std::abs(x - person) < 22 && y > 20;
 			gray.pixels[static_cast<size_t>(y) * 160 + x] =
-				(body ? 150 + 60 * std::sin((x - person) * 0.5 + y * 0.4) : stage(x + left, y + top)) * gain +
+				static_cast<float>(body ? 150 + 60 * std::sin((x - person) * 0.5 + y * 0.4)
+							: stage(x + left, y + top)) *
+					gain +
 				noise(random);
 		}
 	return gray;
@@ -41,8 +43,10 @@ int main()
 	CHECK(dimmed.measured && std::abs(dimmed.x * 160 + 4) < 0.3);
 
 	const std::vector<Box> person = {{0.3f, 0.2f, 0.65f, 1}};
-	const Shift walking = measureShift(view(0, 0, 1, 75), view(3, 0, 1, 84, 4), person);
-	CHECK(walking.measured && std::abs(walking.x * 160 + 3) < 0.2);
+	for (unsigned seed = 10; seed < 40; seed++) {
+		const Shift walking = measureShift(view(0, 0, 1, 75, seed), view(3, 0, 1, 84, seed + 100), person);
+		CHECK(walking.measured && std::abs(walking.x * 160 + 3) < 0.2);
+	}
 
 	CHECK(measureShift(still, view(900, 400, 1, -100, 5), {}).cut);
 	CHECK(!measureShift(Gray{160, 90, std::vector<float>(160 * 90, 4)}, Gray{160, 90, std::vector<float>(160 * 90, 4)}, {})

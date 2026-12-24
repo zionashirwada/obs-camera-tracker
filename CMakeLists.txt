@@ -19,7 +19,7 @@ else()
   add_compile_options(-Wall -Wextra)
 endif()
 
-add_library(core STATIC src/rig.cpp src/image.cpp src/vision.cpp src/shift.cpp src/tracker.cpp
+add_library(core STATIC src/rig.cpp src/image.cpp src/vision.cpp src/shift.cpp src/tracker.cpp src/steering.cpp
   $<IF:$<BOOL:${WIN32}>,src/serial_win.cpp,src/serial_posix.cpp>)
 set_target_properties(core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(core PRIVATE onnxruntime)

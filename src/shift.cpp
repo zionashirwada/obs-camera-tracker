@@ -7,6 +7,7 @@ namespace {
 
 constexpr int patch = 12;
 constexpr int coarse = 4;
+constexpr int block = 5;
 constexpr float sameSpot = 0.6f;
 
 Gray reduce(const Gray &from, int by)
@@ -48,26 +49,37 @@ std::vector<uint8_t> covered(const Gray &gray, const std::vector<Box> &people)
 
 float likeness(const Gray &a, const Gray &b, const std::vector<uint8_t> &mask, int shiftX, int shiftY)
 {
-	double sumA = 0, sumB = 0, sumAA = 0, sumBB = 0, sumAB = 0;
-	int count = 0;
-	for (int y = std::max(0, -shiftY); y < std::min(a.height, b.height - shiftY); y++)
-		for (int x = std::max(0, -shiftX); x < std::min(a.width, b.width - shiftX); x++) {
-			if (mask[static_cast<size_t>(y) * a.width + x])
+	float total = 0;
+	int blocks = 0, possible = 0;
+	for (int top = 0; top + block <= a.height; top += block)
+		for (int left = 0; left + block <= a.width; left += block) {
+			float sumA = 0, sumB = 0, sumAA = 0, sumBB = 0, sumAB = 0;
+			int count = 0, open = 0;
+			for (int i = 0; i < block * block; i++) {
+				const int x = left + i % block, y = top + i / block;
+				if (mask[static_cast<size_t>(y) * a.width + x])
+					continue;
+				open++;
+				if (x + shiftX < 0 || y + shiftY < 0 || x + shiftX >= b.width || y + shiftY >= b.height)
+					continue;
+				const float pa = a.at(x, y), pb = b.at(x + shiftX, y + shiftY);
+				sumA += pa;
+				sumB += pb;
+				sumAA += pa * pa;
+				sumBB += pb * pb;
+				sumAB += pa * pb;
+				count++;
+			}
+			possible += open * 2 > block * block;
+			if (count * 2 <= block * block)
 				continue;
-			const double pa = a.at(x, y), pb = b.at(x + shiftX, y + shiftY);
-			sumA += pa;
-			sumB += pb;
-			sumAA += pa * pa;
-			sumBB += pb * pb;
-			sumAB += pa * pb;
-			count++;
+			const float spreadA = sumAA - sumA * sumA / count, spreadB = sumBB - sumB * sumB / count;
+			const float same = sumAB - sumA * sumB / count;
+			const float quiet = static_cast<float>(count);
+			total += std::max(0.f, (same + quiet) / std::sqrt((spreadA + quiet) * (spreadB + quiet)));
+			blocks++;
 		}
-	if (count < a.width * a.height / 5)
-		return 0;
-	const double spreadA = sumAA - sumA * sumA / count, spreadB = sumBB - sumB * sumB / count;
-	const double quiet = count;
-	return static_cast<float>((sumAB - sumA * sumB / count + quiet) /
-				  std::sqrt((spreadA + quiet) * (spreadB + quiet)));
+	return blocks * 3 >= possible && blocks ? total / blocks : 0;
 }
 
 struct Step {
@@ -147,7 +159,7 @@ Shift measureShift(const Gray &before, const Gray &after, const std::vector<Box>
 		}
 
 	Shift result;
-	result.cut = alike < 0.75f;
+	result.cut = alike < 0.77f;
 	if (result.cut)
 		return result;
 

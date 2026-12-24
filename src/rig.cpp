@@ -21,6 +21,28 @@ static int speedIndex(double rate, int topSpeed)
 	return best;
 }
 
+Motion Travel::Leg::at(double time) const
+{
+	const double elapsed = std::max(0.0, time - start);
+	return {position.pan + rate.pan * elapsed, position.tilt + rate.tilt * elapsed};
+}
+
+void Travel::change(const Motion &rate, double time)
+{
+	const Leg &last = legs.back();
+	if (last.rate == rate)
+		return;
+	legs.push_back({time, last.at(time), rate});
+	while (legs.size() > 2 && legs[1].start < time - 3)
+		legs.pop_front();
+}
+
+Motion Travel::at(double time) const
+{
+	const auto leg = std::find_if(legs.rbegin(), legs.rend(), [&](const Leg &l) { return l.start <= time; });
+	return leg == legs.rend() ? legs.front().position : leg->at(time);
+}
+
 Motion Rig::achievable(Sketch sketch, double pan, double tilt, int topSpeed)
 {
 	const double top = speeds[std::clamp(topSpeed, 1, 9) - 1];
@@ -105,32 +127,22 @@ Link Rig::link() const
 Motion Rig::motion() const
 {
 	std::lock_guard lock(mutex);
-	return legs.back().rate;
-}
-
-Motion Rig::travelled(const Leg &leg, double time)
-{
-	const double elapsed = std::max(0.0, time - leg.start);
-	return {leg.position.pan + leg.rate.pan * elapsed, leg.position.tilt + leg.rate.tilt * elapsed};
+	return travel.rate();
 }
 
 Motion Rig::positionAt(double time) const
 {
 	std::lock_guard lock(mutex);
-	auto leg = std::find_if(legs.rbegin(), legs.rend(), [&](const Leg &l) { return l.start <= time; });
-	return leg == legs.rend() ? legs.front().position : travelled(*leg, time);
+	return travel.at(time);
 }
 
 void Rig::change(const Motion &motion, double time)
 {
-	const Leg &last = legs.back();
-	if (last.rate == motion)
+	if (travel.rate() == motion)
 		return;
 	if (!motion.moving())
 		stopsLeft = 3;
-	legs.push_back({time, travelled(last, time), motion});
-	while (legs.size() > 2 && legs[1].start < time - 3)
-		legs.pop_front();
+	travel.change(motion, time);
 	pending = true;
 	wake.notify_one();
 }
@@ -164,10 +176,10 @@ void Rig::run()
 				continue;
 		}
 
-		if (legs.back().rate.moving() && now() - refreshed > abandoned)
+		if (travel.rate().moving() && now() - refreshed > abandoned)
 			change({}, now());
 
-		const Motion motion = legs.back().rate;
+		const Motion motion = travel.rate();
 		pending = false;
 		if (serial.isOpen()) {
 			const std::string bytes = encode(config, motion);
