@@ -1,9 +1,12 @@
 #include "camera_app.hpp"
+#include "preview.hpp"
+#include "sight.hpp"
 
 #include <obs-module.h>
 #include <util/platform.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 
@@ -97,6 +100,22 @@ bool importTestApp(Settings &s)
 	return true;
 }
 
+void readLens(Lens &lens, obs_data_t *data)
+{
+	const auto read = [&](const char *key, double &to, double low, double high) {
+		if (const double value = obs_data_get_double(data, key); value >= low && value <= high)
+			to = value;
+	};
+	read("widths_per_step", lens.pan, 0.0001, 0.05);
+	read("heights_per_step", lens.tilt, 0.0001, 0.05);
+	read("picture_delay", lens.delay, 0.04, 0.7);
+}
+
+bool differs(const Lens &a, const Lens &b)
+{
+	return std::abs(a.pan / b.pan - 1) > 0.03 || std::abs(a.tilt / b.tilt - 1) > 0.03 || std::abs(a.delay - b.delay) > 0.02;
+}
+
 void clampFields(Settings &s)
 {
 	s.padSpeed = std::clamp(s.padSpeed, 1, 9);
@@ -110,7 +129,10 @@ void clampFields(Settings &s)
 CameraApp::CameraApp()
 {
 	load();
-	configureRig();
+	configure();
+	follower.setLens(lens);
+	watcher = std::thread([this] { watch(); });
+	helm = std::thread([this] { pilot(); });
 }
 
 CameraApp::~CameraApp()
@@ -121,6 +143,11 @@ CameraApp::~CameraApp()
 void CameraApp::shutdown()
 {
 	stopTracking();
+	quitting = true;
+	for (std::thread *thread : {&watcher, &helm})
+		if (thread->joinable())
+			thread->join();
+	eye.watch(false);
 	rig.configure({});
 }
 
@@ -130,6 +157,7 @@ void CameraApp::load()
 	const Data saved(path ? obs_data_create_from_json_file_safe(path.get(), "bak") : nullptr);
 	if (saved) {
 		eachField(current, Reader{saved.get()});
+		readLens(lens, saved.get());
 	} else if (importTestApp(current)) {
 		blog(LOG_INFO, "[camera-tracker] took port, reverse, speed and free movement from the test app");
 	}
@@ -144,16 +172,27 @@ void CameraApp::save() const
 		return;
 	os_mkdirs(folder.get());
 	const Data data(obs_data_create());
-	Settings copy = settings();
+	Settings copy;
+	Lens optics;
+	{
+		std::lock_guard lock(mutex);
+		copy = current;
+		optics = lens;
+	}
 	eachField(copy, Writer{data.get()});
+	obs_data_set_double(data.get(), "widths_per_step", optics.pan);
+	obs_data_set_double(data.get(), "heights_per_step", optics.tilt);
+	obs_data_set_double(data.get(), "picture_delay", optics.delay);
 	if (!obs_data_save_json_safe(data.get(), path.get(), "tmp", "bak"))
 		blog(LOG_WARNING, "[camera-tracker] could not save settings to %s", path.get());
 }
 
-void CameraApp::configureRig()
+void CameraApp::configure()
 {
 	const Settings s = settings();
-	rig.configure({s.port, s.smooth ? Sketch::Smooth : Sketch::Original, s.invertPan, s.invertTilt});
+	const Sketch sketch = s.smooth ? Sketch::Smooth : Sketch::Original;
+	rig.configure({s.port, sketch, s.invertPan, s.invertTilt});
+	follower.configure({sketch, s.followPan, s.followTilt, s.topSpeed, s.deadzone / 100.0, s.headHeight / 100.0});
 }
 
 Settings CameraApp::settings() const
@@ -171,14 +210,20 @@ void CameraApp::apply(const Settings &next)
 		current = next;
 		clampFields(current);
 	}
-	configureRig();
+	configure();
 	save();
 }
 
-std::string CameraApp::camera() const
+void CameraApp::keepLens()
 {
-	std::lock_guard lock(mutex);
-	return cameraId;
+	{
+		std::lock_guard lock(mutex);
+		const Lens learned = follower.lens();
+		if (!differs(learned, lens))
+			return;
+		lens = learned;
+	}
+	save();
 }
 
 void CameraApp::setCamera(const std::string &id)
@@ -186,8 +231,7 @@ void CameraApp::setCamera(const std::string &id)
 	if (id == camera())
 		return;
 	stopTracking();
-	std::lock_guard lock(mutex);
-	cameraId = id;
+	eye.choose(id);
 }
 
 std::vector<Choice> CameraApp::cameras() const
@@ -226,41 +270,69 @@ void CameraApp::adoptCamera()
 
 void CameraApp::startTracking()
 {
-	tracking = true;
+	adoptCamera();
+	std::lock_guard lock(moves);
+	heldPan = heldTilt = 0;
+	if (health == Health::Broken)
+		health = Health::Idle;
+	follower.start();
 }
 
 void CameraApp::stopTracking()
 {
-	tracking = false;
-	picking = false;
-	rig.stop();
+	if (follower.state().active() && lookTime > 0)
+		blog(LOG_INFO, "[camera-tracker] stopped, %s", detector().c_str());
+	{
+		std::lock_guard lock(moves);
+		heldPan = heldTilt = 0;
+		follower.stop();
+		rig.stop();
+	}
+	keepLens();
 }
 
 void CameraApp::setPicking(bool on)
 {
-	picking = on;
+	if (on)
+		adoptCamera();
+	if (on && health == Health::Broken)
+		health = Health::Idle;
+	follower.setPicking(on);
+}
+
+bool CameraApp::pick(float x, float y)
+{
+	std::lock_guard lock(moves);
+	if (!follower.pick(x, y))
+		return false;
+	heldPan = heldTilt = 0;
+	return true;
 }
 
 void CameraApp::unlock()
 {
-	picking = false;
+	follower.unlock();
+}
+
+void CameraApp::calibrate()
+{
+	adoptCamera();
+	std::lock_guard lock(moves);
+	heldPan = heldTilt = 0;
+	rig.stop();
+	follower.calibrate(now());
 }
 
 void CameraApp::press(int pan, int tilt, bool down)
 {
+	std::lock_guard lock(moves);
 	if (pan)
 		heldPan = down ? pan : 0;
 	if (tilt)
 		heldTilt = down ? tilt : 0;
 	if (down)
-		stopTracking();
+		follower.pause();
 	drivePad();
-}
-
-void CameraApp::tick()
-{
-	if (heldPan || heldTilt)
-		drivePad();
 }
 
 void CameraApp::drivePad()
@@ -270,24 +342,158 @@ void CameraApp::drivePad()
 	rig.drive(heldPan * rate, heldTilt * rate, speed);
 }
 
+void CameraApp::tick()
+{
+	report();
+	{
+		std::lock_guard lock(moves);
+		if (heldPan || heldTilt)
+			drivePad();
+	}
+	if (const auto found = follower.calibrated()) {
+		Settings next = settings();
+		next.invertPan ^= found->flipPan;
+		next.invertTilt ^= found->flipTilt;
+		apply(next);
+		keepLens();
+		blog(LOG_INFO, "[camera-tracker] calibrated: %.5f widths and %.5f heights per step, %.0f ms delay%s%s",
+		     found->lens.pan, found->lens.tilt, found->lens.delay * 1000, found->flipPan ? ", pan reversed" : "",
+		     found->flipTilt ? ", tilt reversed" : "");
+	}
+}
+
+void CameraApp::report()
+{
+	const std::string text = status().text;
+	if (text == reported || now() - reportedAt < 1)
+		return;
+	reported = text;
+	reportedAt = now();
+	blog(LOG_INFO, "[camera-tracker] %s", text.c_str());
+}
+
+void CameraApp::pilot()
+{
+	bool watching = false;
+	while (!quitting) {
+		const bool active = follower.state().active();
+		if (active && !watching)
+			awake = now();
+		watching = active;
+		eye.watch(active);
+		{
+			std::lock_guard lock(moves);
+			if (const auto motion = follower.steer(now(), rig.travel()))
+				rig.drive(motion->pan, motion->tilt);
+		}
+		os_sleep_ms(30);
+	}
+}
+
+void CameraApp::watch()
+{
+	const char *data = obs_get_module_data_path(obs_current_module());
+	Sight sight(data ? data : "", [](const std::string &text) { blog(LOG_INFO, "[camera-tracker] %s", text.c_str()); });
+	const Eyes eyes{[&](const Frame &frame) { return sight.people(frame); },
+			[&](const Frame &frame, const Box &head) { return sight.identity(frame, head); }};
+	Frame frame;
+
+	while (!quitting) {
+		if (!eye.take(frame, 0.2))
+			continue;
+		const double started = now();
+		lastPicture = started;
+		if (health != Health::Ready)
+			health = Health::Loading;
+		try {
+			follower.look(frame, eyes, rig.travel());
+		} catch (const std::exception &problem) {
+			blog(LOG_ERROR, "[camera-tracker] tracking stopped: %s", problem.what());
+			stopTracking();
+			health = Health::Broken;
+			continue;
+		}
+		const double spent = now() - started;
+		if (health.exchange(Health::Ready) != Health::Ready || spent > 1)
+			continue;
+		onProcessor = sight.device() == Device::Processor;
+		lookTime = lookTime == 0 ? spent : lookTime + 0.1 * (spent - lookTime);
+		eye.pace(std::max(1.0 / 30, lookTime * (onProcessor ? 1.5 : 2)));
+	}
+}
+
+std::vector<Marked> CameraApp::marks() const
+{
+	return follower.marks(now(), rig.travel());
+}
+
+std::string CameraApp::detector() const
+{
+	if (lookTime == 0)
+		return "";
+	return std::string(onProcessor ? "Processor" : "Graphics card") + ", " +
+	       std::to_string(static_cast<int>(std::lround(lookTime * 1000))) + " ms per picture";
+}
+
 Status CameraApp::status() const
 {
+	const Following now = follower.state();
 	Status s;
-	s.tracking = tracking;
-	s.picking = picking;
+	s.tracking = now.tracking;
+	s.picking = now.picking;
+	s.locked = now.locked;
+	s.calibrating = now.calibrating;
+	s.pickable = Preview::supported();
+	const auto say = [&](Tone tone, const char *text) {
+		s.tone = tone;
+		s.text = text;
+		return s;
+	};
+
+	if (health == Health::Broken)
+		return say(Tone::Bad, "Tracking could not start, see the OBS log");
 	switch (rig.link()) {
 	case Link::NoPort:
-		s.text = "Choose the Arduino port in settings";
-		s.tone = Tone::Busy;
-		return s;
+		return say(Tone::Busy, "Choose the Arduino port in settings");
 	case Link::Missing:
-		s.text = "Arduino not connected";
-		s.tone = Tone::Bad;
-		return s;
+		return say(Tone::Bad, "Arduino not connected");
 	case Link::Ready:
 		break;
 	}
-	s.text = rig.motion().moving() ? "Moving" : "Ready";
-	s.tone = Tone::Good;
-	return s;
+	if (now.active()) {
+		if (camera().empty())
+			return say(Tone::Busy, "Choose the camera in settings");
+		if (health != Health::Loading && ::now() - std::max<double>(lastPicture, awake) > 3)
+			return say(Tone::Bad, "No picture from the camera");
+		if (health != Health::Ready)
+			return say(Tone::Busy, "Getting ready");
+	}
+	if (now.calibrating)
+		return say(Tone::Busy, "Calibrating, the camera moves by itself");
+	if (now.picking)
+		return say(Tone::Busy, inPreview ? "Click a person in Preview" : "Put the camera in Preview first");
+	if (now.tracking) {
+		if (now.visible)
+			return say(Tone::Good, now.locked ? "Following the locked person" : "Following");
+		if (now.searching && now.locked && !now.recognisable)
+			return say(Tone::Bad, "Lost them, lock them again");
+		return say(Tone::Busy, now.searching ? "Looking for them" : "Looking for a person");
+	}
+	switch (now.note) {
+	case Note::PanReversed:
+		return say(Tone::Bad, "Pan goes the wrong way, change Reverse in settings");
+	case Note::TiltReversed:
+		return say(Tone::Bad, "Tilt goes the wrong way, change Reverse in settings");
+	case Note::NoDetail:
+		return say(Tone::Bad, "Calibration needs a brighter or busier picture");
+	case Note::NoMovement:
+		return say(Tone::Bad, "The picture did not move, check the Arduino port");
+	default:
+		break;
+	}
+	if (rig.motion().moving())
+		return say(Tone::Good, "Moving");
+	if (now.note == Note::Calibrated)
+		return say(Tone::Good, "Calibrated");
+	return say(Tone::Good, now.locked ? "Locked, press Start to follow" : "Ready");
 }

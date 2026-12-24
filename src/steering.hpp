@@ -87,6 +87,7 @@ private:
 	double unsteady = -10;
 	double moved = 0;
 	double measured = 0;
+	double rhythm = 0;
 	int backwardsPan = 0;
 	int backwardsTilt = 0;
 	bool onPan = true;

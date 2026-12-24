@@ -11,6 +11,7 @@ constexpr double dwell = 0.16;
 constexpr double quickestStart = 1.2;
 constexpr double quickestStop = 4;
 constexpr double carefulSpeed = 0.2;
+constexpr double mostPerPicture = 0.2;
 constexpr double noise = 0.001;
 constexpr double leastGain = 0.0001;
 constexpr double mostGain = 0.05;
@@ -149,6 +150,7 @@ Shift Steering::expected(double before, double after, const Position &position) 
 
 void Steering::learn(const Shift &shift, double before, double after, const Position &position)
 {
+	rhythm = after - before;
 	if (!shift.measured)
 		return;
 	const bool still = position(before - 0.7) == position(after);
@@ -199,7 +201,8 @@ Motion Steering::decide(double now, const Position &position)
 	const auto rate = [&](const Axis &axis, double need, double at, double gain) {
 		if (need <= 0)
 			return 0.0;
-		const double most = std::max(slowest, careful ? std::min(top, carefulSpeed / gain) : top);
+		const double widths = std::min(careful ? carefulSpeed : 1e9, mostPerPicture / std::max(rhythm, 0.01));
+		const double most = std::max(slowest, std::min(top, widths / gain));
 		const double ideal = std::clamp(axis.rate(now, at), -most, most);
 		return std::abs(ideal) < slowest ? std::copysign(slowest, axis.ahead(now) - at) : ideal;
 	};

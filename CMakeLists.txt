@@ -19,7 +19,8 @@ else()
   add_compile_options(-Wall -Wextra)
 endif()
 
-add_library(core STATIC src/rig.cpp src/image.cpp src/vision.cpp src/shift.cpp src/tracker.cpp src/steering.cpp
+add_library(core STATIC src/rig.cpp src/image.cpp src/vision.cpp src/shift.cpp src/tracker.cpp src/steering.cpp src/follower.cpp
+  src/sight.cpp
   $<IF:$<BOOL:${WIN32}>,src/serial_win.cpp,src/serial_posix.cpp>)
 set_target_properties(core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(core PRIVATE onnxruntime)
@@ -31,7 +32,7 @@ add_library(ui STATIC src/panel.cpp src/panel.hpp src/settings_dialog.cpp src/se
 target_link_libraries(ui PUBLIC core Qt6::Widgets)
 set_target_properties(ui PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-add_library(camera-tracker MODULE src/plugin.cpp src/camera_app.cpp)
+add_library(camera-tracker MODULE src/plugin.cpp src/camera_app.cpp src/camera.cpp src/preview.cpp src/preview.hpp)
 set_target_properties(camera-tracker PROPERTIES PREFIX "")
 target_compile_definitions(camera-tracker PRIVATE PLUGIN_VERSION="${PROJECT_VERSION}")
 target_link_libraries(camera-tracker PRIVATE ui obs)
@@ -42,7 +43,7 @@ if(UNIX)
   target_link_libraries(rig_test PRIVATE core)
   add_test(NAME rig COMMAND rig_test)
 endif()
-foreach(name shift tracker steering)
+foreach(name shift tracker steering follower)
   add_executable(${name}_test tests/${name}_test.cpp)
   target_link_libraries(${name}_test PRIVATE core)
   add_test(NAME ${name} COMMAND ${name}_test)
@@ -50,8 +51,15 @@ endforeach()
 add_executable(panel_test tests/panel_test.cpp)
 target_link_libraries(panel_test PRIVATE ui)
 add_test(NAME panel COMMAND panel_test)
-set_tests_properties(panel PROPERTIES ENVIRONMENT
+add_executable(sight_test tests/sight_test.cpp)
+target_link_libraries(sight_test PRIVATE core Qt6::Gui)
+add_test(NAME sight COMMAND sight_test ${runtime_dir} ${CMAKE_CURRENT_SOURCE_DIR}/tests/windows/pictures/pair.jpg)
+set_tests_properties(panel sight PROPERTIES ENVIRONMENT
   "QT_QPA_PLATFORM=$<IF:$<BOOL:${WIN32}>,windows,offscreen>;QT_PLUGIN_PATH=${qt_SOURCE_DIR}/plugins")
 
 install(TARGETS camera-tracker LIBRARY DESTINATION camera-tracker/bin/64bit)
-install(FILES LICENSE DESTINATION camera-tracker/data)
+install(FILES LICENSE NOTICES.txt DESTINATION camera-tracker/data)
+install(DIRECTORY ${runtime_dir}/ DESTINATION camera-tracker/data)
+if(WIN32)
+  install(FILES ${directml_SOURCE_DIR}/LICENSE.txt DESTINATION camera-tracker/data RENAME DirectML-LICENSE.txt)
+endif()

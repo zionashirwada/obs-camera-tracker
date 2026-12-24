@@ -236,33 +236,37 @@ void Tracker::take(int id)
 		track->checked = -1;
 }
 
-bool Tracker::lock(float x, float y)
+int Tracker::nearest(const std::vector<Track> &people, float x, float y)
 {
-	const Track *best = nullptr;
-	float nearest = 0;
-	for (const Track &track : tracks) {
+	int best = 0;
+	float closest = 0;
+	for (const Track &track : people) {
 		const Box &head = track.head;
 		const Box around{head.left - head.width() / 2, head.top - head.height() / 2, head.right + head.width() / 2,
 			       head.bottom + head.height() / 2};
 		if (!around.contains(x, y) && !(track.body && track.body->contains(x, y)))
 			continue;
 		const float away = std::hypot((x - head.centreX()) / head.width(), (y - head.centreY()) / head.height());
-		if (!best || away < nearest) {
-			best = &track;
-			nearest = away;
+		if (!best || away < closest) {
+			best = track.id;
+			closest = away;
 		}
 	}
-	if (!best)
+	return best;
+}
+
+bool Tracker::lock(int id)
+{
+	if (!find(id))
 		return false;
-	take(best->id);
+	if (id != targetId)
+		take(id);
 	chosen = true;
 	return true;
 }
 
 void Tracker::unlock()
 {
-	targetId = 0;
 	chosen = false;
 	looking = false;
-	gallery.clear();
 }

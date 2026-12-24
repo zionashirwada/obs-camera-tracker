@@ -32,9 +32,10 @@ public:
 	static constexpr double patience = 3;
 
 	void update(double time, const std::vector<Person> &found, const Shift &shift, bool choose, const Reader &read);
-	bool lock(float x, float y);
+	bool lock(int id);
 	void unlock();
 
+	static int nearest(const std::vector<Track> &people, float x, float y);
 	const std::vector<Track> &people() const { return tracks; }
 	const Track *target() const;
 	bool locked() const { return chosen; }

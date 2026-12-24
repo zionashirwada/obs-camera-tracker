@@ -1,5 +1,6 @@
 #include "camera_app.hpp"
 #include "panel.hpp"
+#include "preview.hpp"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -25,6 +26,7 @@ namespace {
 
 std::unique_ptr<CameraApp> app;
 QPointer<Panel> panel;
+std::unique_ptr<Preview> preview;
 
 struct Hotkey {
 	const char *name;
@@ -97,6 +99,7 @@ void onEvent(enum obs_frontend_event event, void *)
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
 		delete panel;
+		preview.reset();
 		app->shutdown();
 		break;
 	default:
@@ -109,6 +112,9 @@ void onEvent(enum obs_frontend_event event, void *)
 bool obs_module_load()
 {
 	app = std::make_unique<CameraApp>();
+	preview = std::make_unique<Preview>(*app, static_cast<QWidget *>(obs_frontend_get_main_window()));
+	if (!Preview::supported())
+		blog(LOG_WARNING, "[camera-tracker] this OBS version is not known yet, so no boxes are drawn on the Preview");
 	for (Hotkey &hotkey : hotkeys)
 		hotkey.id = obs_hotkey_register_frontend(hotkey.name, hotkey.title, onHotkey, &hotkey);
 	obs_frontend_add_save_callback(onSave, nullptr);
@@ -119,5 +125,6 @@ bool obs_module_load()
 
 void obs_module_unload()
 {
+	preview.reset();
 	app.reset();
 }

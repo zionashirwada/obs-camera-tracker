@@ -127,22 +127,22 @@ Link Rig::link() const
 Motion Rig::motion() const
 {
 	std::lock_guard lock(mutex);
-	return travel.rate();
+	return path.rate();
 }
 
-Motion Rig::positionAt(double time) const
+Travel Rig::travel() const
 {
 	std::lock_guard lock(mutex);
-	return travel.at(time);
+	return path;
 }
 
 void Rig::change(const Motion &motion, double time)
 {
-	if (travel.rate() == motion)
+	if (path.rate() == motion)
 		return;
 	if (!motion.moving())
 		stopsLeft = 3;
-	travel.change(motion, time);
+	path.change(motion, time);
 	pending = true;
 	wake.notify_one();
 }
@@ -176,10 +176,10 @@ void Rig::run()
 				continue;
 		}
 
-		if (travel.rate().moving() && now() - refreshed > abandoned)
+		if (path.rate().moving() && now() - refreshed > abandoned)
 			change({}, now());
 
-		const Motion motion = travel.rate();
+		const Motion motion = path.rate();
 		pending = false;
 		if (serial.isOpen()) {
 			const std::string bytes = encode(config, motion);

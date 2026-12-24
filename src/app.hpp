@@ -33,6 +33,8 @@ struct Status {
 	bool tracking = false;
 	bool picking = false;
 	bool locked = false;
+	bool calibrating = false;
+	bool pickable = true;
 };
 
 class App {
@@ -50,7 +52,9 @@ public:
 	virtual void stopTracking() = 0;
 	virtual void setPicking(bool picking) = 0;
 	virtual void unlock() = 0;
+	virtual void calibrate() = 0;
 	virtual void press(int pan, int tilt, bool down) = 0;
 	virtual void tick() = 0;
 	virtual Status status() const = 0;
+	virtual std::string detector() const = 0;
 };

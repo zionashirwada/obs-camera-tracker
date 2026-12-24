@@ -54,6 +54,8 @@ public:
 			step();
 	}
 
+	bool lock(float x, float y) { return tracker.lock(Tracker::nearest(tracker.people(), x, y)); }
+
 	int followed() const
 	{
 		const Track *target = tracker.target();
@@ -72,8 +74,8 @@ static void followsTheClickedPerson()
 	s.actors = {{1, 0.3f}, {2, 0.7f}};
 	s.run(0.3);
 	CHECK(s.followed() == 0);
-	CHECK(!s.tracker.lock(0.5f, 0.1f));
-	CHECK(s.tracker.lock(0.7f, 0.8f));
+	CHECK(!s.lock(0.5f, 0.1f));
+	CHECK(s.lock(0.7f, 0.8f));
 	for (int i = 0; i < 60; i++) {
 		s.actors[1].x -= 0.004f;
 		s.step();
@@ -81,7 +83,7 @@ static void followsTheClickedPerson()
 	}
 	s.tracker.unlock();
 	s.run(0.2);
-	CHECK(s.followed() == 0 && !s.tracker.searching());
+	CHECK(s.followed() == 2 && !s.tracker.locked());
 }
 
 static void keepsTheRightPersonWhenTwoCross()
@@ -90,7 +92,7 @@ static void keepsTheRightPersonWhenTwoCross()
 		Stage s;
 		s.actors = {{1, 0.2f}, {2, 0.8f}};
 		s.run(0.5);
-		CHECK(s.tracker.lock(0.2f, 0.4f));
+		CHECK(s.lock(0.2f, 0.4f));
 		s.run(0.5);
 		while (s.actors[0].x < 0.8f) {
 			s.actors[0].x += speed;
@@ -110,7 +112,7 @@ static void neverSwapsToSomeoneElse()
 	Stage s;
 	s.actors = {{1, 0.5f}};
 	s.run(0.5);
-	CHECK(s.tracker.lock(0.5f, 0.4f));
+	CHECK(s.lock(0.5f, 0.4f));
 	s.run(1);
 	s.actors = {{2, 0.52f}};
 	double wrong = 0;
@@ -131,7 +133,7 @@ static void waitsForTheFaceAfterACut()
 	Stage s;
 	s.actors = {{1, 0.5f}};
 	s.run(0.5);
-	CHECK(s.tracker.lock(0.5f, 0.4f));
+	CHECK(s.lock(0.5f, 0.4f));
 	s.run(1);
 
 	s.actors = {{3, 0.5f}};
@@ -156,7 +158,7 @@ static void survivesShortGapsAndTurningAround()
 	Stage s;
 	s.actors = {{1, 0.4f}, {2, 0.8f}};
 	s.run(0.5);
-	CHECK(s.tracker.lock(0.4f, 0.4f));
+	CHECK(s.lock(0.4f, 0.4f));
 	s.run(1);
 	s.actors[0].facing = false;
 	s.run(20);
@@ -175,7 +177,7 @@ static void holdsWhenLockedFromBehindAndLost()
 	Stage s;
 	s.actors = {{1, 0.4f, 0.4f, 0.12f, false}};
 	s.run(0.5);
-	CHECK(s.tracker.lock(0.4f, 0.4f));
+	CHECK(s.lock(0.4f, 0.4f));
 	s.run(1);
 	CHECK(s.followed() == 1 && !s.tracker.recognisable());
 	s.actors.clear();
@@ -205,7 +207,7 @@ static void followsWhileTheCameraPans()
 	Stage s;
 	s.actors = {{1, 0.2f}, {2, 0.35f}, {3, 0.5f}, {4, 0.65f}};
 	s.run(0.5);
-	CHECK(s.tracker.lock(0.35f, 0.4f));
+	CHECK(s.lock(0.35f, 0.4f));
 	for (int i = 0; i < 12; i++) {
 		const float move = i < 6 ? 0.07f : -0.07f;
 		for (Actor &a : s.actors)

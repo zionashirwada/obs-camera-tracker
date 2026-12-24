@@ -6,6 +6,7 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPushButton>
 #include <QSlider>
 
 SettingsDialog::SettingsDialog(App &app, QWidget *parent) : QDialog(parent)
@@ -65,7 +66,9 @@ SettingsDialog::SettingsDialog(App &app, QWidget *parent) : QDialog(parent)
 		row->addStretch();
 		return row;
 	};
-	form->addRow(tr("Reverse"), pair(check(tr("Pan"), &Settings::invertPan), check(tr("Tilt"), &Settings::invertTilt)));
+	auto *reversePan = check(tr("Pan"), &Settings::invertPan);
+	auto *reverseTilt = check(tr("Tilt"), &Settings::invertTilt);
+	form->addRow(tr("Reverse"), pair(reversePan, reverseTilt));
 	form->addRow(tr("Follow"), pair(check(tr("Left and right"), &Settings::followPan),
 					check(tr("Up and down"), &Settings::followTilt)));
 
@@ -91,6 +94,39 @@ SettingsDialog::SettingsDialog(App &app, QWidget *parent) : QDialog(parent)
 	slide(tr("Top speed"), tr("Fastest speed while tracking"), 1, 9, "", &Settings::topSpeed);
 	slide(tr("Head position"), tr("Where to keep the head, measured from the top of the picture"), 20, 60, "%",
 	      &Settings::headHeight);
+
+	auto *calibrate = new QPushButton(tr("Calibrate"));
+	auto *progress = new QLabel;
+	progress->setWordWrap(true);
+	auto *learning = new QHBoxLayout;
+	learning->addWidget(calibrate);
+	learning->addWidget(progress, 1);
+	form->addRow(tr("Speed and direction"), learning);
+	connect(calibrate, &QPushButton::clicked, this, [this, &app] {
+		calibrated = true;
+		if (app.status().calibrating)
+			app.stopTracking();
+		else
+			app.calibrate();
+	});
+
+	auto *detector = new QLabel;
+	form->addRow(tr("Detection"), detector);
+
+	const auto refresh = [=, this, &app] {
+		const Settings now = app.settings();
+		reversePan->setChecked(now.invertPan);
+		reverseTilt->setChecked(now.invertTilt);
+		const Status status = app.status();
+		calibrate->setText(status.calibrating ? tr("Cancel") : tr("Calibrate"));
+		progress->setText(calibrated ? QString::fromStdString(status.text)
+					     : tr("The camera moves by itself for about 10 seconds, so not while live."));
+		const QString speed = QString::fromStdString(app.detector());
+		detector->setText(speed.isEmpty() ? tr("Starts with tracking") : speed);
+	};
+	connect(&clock, &QTimer::timeout, this, refresh);
+	clock.start(200);
+	refresh();
 
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);

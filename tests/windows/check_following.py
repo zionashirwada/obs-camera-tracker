@@ -1,0 +1,138 @@
+import re
+import sys
+import time
+import traceback
+
+import av
+import numpy
+from pywinauto import Application
+
+from arduino import Arduino
+from obs_session import AMBER, GREEN, Obs, Remote, click, extent, hold, move, picture, scene
+
+HEAD = (1269, 626)
+START = (1000, 320)
+WIDTHS_PER_STEP, HEIGHTS_PER_STEP = 0.002, 0.0036
+
+obs = Obs(*sys.argv[1:4])
+plugin_port, arduino_port = sys.argv[4:6]
+photo = picture("Photo", "stage.jpg")
+camera = scene("Camera", (photo, {"pos": {"x": -float(START[0]), "y": -float(START[1])}}))
+stage = scene("Stage", (camera, {}))
+slides = scene("Slides")
+
+
+def view(pan, tilt):
+    return START[0] + pan * WIDTHS_PER_STEP * 1920, START[1] - tilt * HEIGHTS_PER_STEP * 1080
+
+
+def head():
+    left, top = view(arduino.sketch.pan, arduino.sketch.tilt)
+    return (HEAD[0] - left) / 1920, (HEAD[1] - top) / 1080
+
+
+def turn(pan, tilt):
+    left, top = view(pan, tilt)
+    hands.request("SetSceneItemTransform", sceneName="Camera", sceneItemId=1,
+                  sceneItemTransform={"positionX": -left, "positionY": -top})
+
+
+def button(window, title):
+    area = window.child_window(title=title, found_index=0).rectangle()
+    return (area.left + area.right) / 2, (area.top + area.bottom) / 2
+
+
+def settled(seconds, limit):
+    began, quiet = time.time(), None
+    while time.time() - began < limit:
+        x, y = head()
+        moving = arduino.sketch.moving(time.perf_counter())
+        print(f"{time.time() - began:5.1f} s head at {x:.3f} {y:.3f} {'moving ' + arduino.sketch.command if moving else ''}")
+        good = abs(x - 0.5) < 0.15 and abs(y - 0.4) < 0.17 and not moving
+        quiet = (quiet or time.time()) if good else None
+        if quiet and time.time() - quiet > seconds:
+            return
+        time.sleep(0.5)
+    raise AssertionError(f"the camera did not settle on the person, the head is at {head()}")
+
+
+try:
+    obs.configure([photo], [stage, camera, slides], camera["uuid"], {"port": plugin_port})
+    obs.start()
+    hands = Remote()
+    arduino = Arduino(arduino_port, turn)
+    arduino.start()
+    obs.wait_for("Ready", 20)
+    main = Application(backend="uia").connect(process=obs.process.pid).window(handle=obs.window)
+    buttons = {name: button(main, name) for name in
+               ("Pan left", "Pan right", "Tilt up", "Tilt down", "Start tracking", "Stop", "Camera settings")}
+    print(buttons)
+
+    for name, letter in {"Pan right": "R", "Pan left": "L", "Tilt up": "U", "Tilt down": "D"}.items():
+        began = time.perf_counter()
+        hold(*buttons[name], 1.0)
+        time.sleep(0.4)
+        heard = arduino.since(began)
+        print(name, heard)
+        assert re.fullmatch(rf"S*(4{letter}){{8,16}}S{{1,4}}", heard), f"{name} sent {heard}"
+        time.sleep(0.6)
+    pan, tilt = arduino.sketch.pan, arduino.sketch.tilt
+    print("after the four arrows the camera is at", pan, tilt)
+    assert abs(pan) < 30 and abs(tilt) < 30, "the arrows do not cancel out"
+
+    since = obs.mark()
+    click(*buttons["Start tracking"])
+    obs.wait_for("Following", 90, since)
+    settled(4, 90)
+    obs.picture("following")
+    print("detector:", obs.lines("per picture"))
+    pixels, area = obs.screen(), obs.preview()
+    assert extent(pixels, GREEN, area), "no green box in Preview"
+
+    obs.request("SetCurrentProgramScene", sceneName="Stage")
+    time.sleep(1)
+    obs.request("StartRecord")
+    time.sleep(3)
+    video = obs.request("StopRecord")["outputPath"]
+    time.sleep(2)
+    with av.open(video) as film:
+        frames = [frame.to_ndarray(format="rgb24").astype(int) for frame in film.decode(video=0)]
+    print(video, len(frames), "frames")
+    assert len(frames) > 20
+    for frame in frames[:: len(frames) // 5]:
+        for colour in (GREEN, AMBER):
+            assert not extent(frame, colour, (0, 0, frame.shape[1], frame.shape[0])), "a box is in the recording"
+
+    click(*buttons["Stop"])
+    began = time.perf_counter() + 0.3
+    time.sleep(2)
+    assert set(arduino.since(began)) <= {"S"}, f"after Stop the camera still got {arduino.since(began)}"
+
+    click(*buttons["Camera settings"])
+    time.sleep(2)
+    dialog = Application(backend="uia").connect(process=obs.process.pid).window(title="Camera settings")
+    since = obs.mark()
+    began = time.perf_counter()
+    click(*button(dialog, "Calibrate"))
+    time.sleep(1.5)
+    obs.picture("calibrating")
+    obs.wait_for("Calibrat", 10, since)
+    deadline = time.time() + 60
+    while time.time() < deadline and not re.search("calibrated:|Calibration needs|did not move", obs.log()[since:]):
+        time.sleep(0.5)
+    time.sleep(1.5)
+    obs.picture("calibrated")
+    print("calibration sent", arduino.since(began))
+    print("\n".join(obs.lines("calibrated:|Calibration needs|did not move")))
+    click(*button(dialog, "Close"))
+    time.sleep(1)
+
+    leaks = obs.quit()
+    assert arduino.since(time.perf_counter() - 1).strip("S") == "", "the camera was not stopped when OBS closed"
+    assert not arduino.problem, arduino.problem
+    print("passed")
+except Exception:
+    traceback.print_exc()
+    sys.exit(1)
+finally:
+    obs.keep_evidence("following")

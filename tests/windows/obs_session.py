@@ -5,24 +5,34 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 
+import numpy
 import websocket
+import win32api
 import win32con
 import win32gui
 import win32process
 from PIL import ImageGrab
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 ctypes.windll.shcore.SetProcessDpiAwareness(2)
 CONFIG = pathlib.Path(os.environ["APPDATA"]) / "obs-studio"
+PICTURES = pathlib.Path(__file__).resolve().parent / "pictures"
+GREEN, AMBER = (46, 219, 102), (255, 191, 38)
 
 
 def source(kind, name, settings, **extra):
     return {"id": kind, "versioned_id": kind, "name": name, "uuid": str(uuid.uuid4()), "settings": settings, **extra}
 
 
-def scene(name, *placed):
+def picture(name, file):
+    return source("image_source", name, {"file": str(PICTURES / file).replace("\\", "/")})
+
+
+def layout(placed):
     items = [
         {
             "name": child["name"],
@@ -35,7 +45,35 @@ def scene(name, *placed):
         }
         for number, (child, transform) in enumerate(placed, 1)
     ]
-    return source("scene", name, {"id_counter": len(items), "custom_size": False, "items": items})
+    return {"id_counter": len(items), "items": items}
+
+
+def scene(name, *placed):
+    return source("scene", name, {**layout(placed), "custom_size": False})
+
+
+def group(name, width, height, *placed):
+    return source("group", name, {**layout(placed), "custom_size": True, "cx": width, "cy": height})
+
+
+class Remote:
+    def __init__(self):
+        self.socket = websocket.create_connection("ws://127.0.0.1:4455", timeout=20)
+        assert json.loads(self.socket.recv())["op"] == 0
+        self.socket.send(json.dumps({"op": 1, "d": {"rpcVersion": 1, "eventSubscriptions": 0}}))
+        assert json.loads(self.socket.recv())["op"] == 2
+
+    def request(self, kind, **data):
+        self.socket.send(json.dumps({"op": 6, "d": {"requestType": kind, "requestId": "1", "requestData": data}}))
+        while True:
+            reply = json.loads(self.socket.recv())
+            if reply["op"] == 7:
+                status = reply["d"]["requestStatus"]
+                assert status["result"], f"{kind}: {status}"
+                return reply["d"].get("responseData") or {}
+
+    def close(self):
+        self.socket.close()
 
 
 class Obs:
@@ -46,10 +84,10 @@ class Obs:
         major, minor, patch = (int(part) for part in version.split("."))
         self.version = major << 24 | minor << 16 | patch
         self.process = None
-        self.socket = None
+        self.remote = None
         self.window = None
 
-    def configure(self, sources, scenes, camera="", plugin_settings=None):
+    def configure(self, sources, scenes, camera="", plugin_settings=None, **collection):
         shutil.rmtree(CONFIG, ignore_errors=True)
         profile = CONFIG / "basic/profiles/Untitled"
         profile.mkdir(parents=True)
@@ -74,6 +112,7 @@ class Obs:
                     "scene_order": [{"name": entry["name"]} for entry in scenes],
                     "sources": sources + scenes,
                     "modules": {"camera-tracker": {"camera": camera}},
+                    **collection,
                 }
             )
         )
@@ -88,26 +127,23 @@ class Obs:
             folder.mkdir(parents=True)
             (folder / "settings.json").write_text(json.dumps(plugin_settings))
 
-    def start(self):
+    def start(self, *options, **environment):
         program = self.folder / "bin/64bit/obs64.exe"
         self.process = subprocess.Popen(
-            [program, "--multi", "--disable-updater", "--disable-missing-files-check", "--studio-mode", "--verbose"],
+            [program, "--multi", "--disable-updater", "--disable-missing-files-check", "--studio-mode", "--verbose", *options],
             cwd=program.parent,
+            env={**os.environ, **environment},
         )
         deadline = time.time() + 90
-        while time.time() < deadline:
+        while not self.remote:
             assert self.process.poll() is None, f"OBS ended early with code {self.process.returncode}"
+            assert time.time() < deadline, "OBS did not open its control port"
             try:
-                self.socket = websocket.create_connection("ws://127.0.0.1:4455", timeout=10)
-                break
+                self.remote = Remote()
             except OSError:
                 time.sleep(0.5)
-        assert self.socket, "OBS did not open its control port"
-        assert json.loads(self.socket.recv())["op"] == 0
-        self.socket.send(json.dumps({"op": 1, "d": {"rpcVersion": 1, "eventSubscriptions": 0}}))
-        assert json.loads(self.socket.recv())["op"] == 2
         time.sleep(3)
-        self.window = self.main_window()
+        self.window = next(handle for handle, title in self.windows() if title.startswith("OBS "))
         win32gui.ShowWindow(self.window, win32con.SW_RESTORE)
         win32gui.SetWindowPos(self.window, win32con.HWND_TOPMOST, 0, 0, 1900, 1040, 0)
         time.sleep(2)
@@ -123,21 +159,25 @@ class Obs:
         win32gui.EnumWindows(visit, None)
         return found
 
-    def main_window(self):
-        print("windows:", self.windows())
-        return next(handle for handle, title in self.windows() if title.startswith("OBS "))
+    def preview(self):
+        found = []
+
+        def visit(handle, _):
+            left, top, right, bottom = win32gui.GetWindowRect(handle)
+            if win32gui.IsWindowVisible(handle) and right - left > 250 and bottom - top > 150:
+                found.append((left, top, right, bottom))
+
+        win32gui.EnumChildWindows(self.window, visit, None)
+        return min(found)
 
     def request(self, kind, **data):
-        self.socket.send(json.dumps({"op": 6, "d": {"requestType": kind, "requestId": "1", "requestData": data}}))
-        while True:
-            reply = json.loads(self.socket.recv())
-            if reply["op"] == 7:
-                status = reply["d"]["requestStatus"]
-                assert status["result"], f"{kind}: {status}"
-                return reply["d"].get("responseData") or {}
+        return self.remote.request(kind, **data)
 
     def hotkey(self, name):
-        self.request("TriggerHotkeyByName", hotkeyName=name)
+        self.request("TriggerHotkeyByName", hotkeyName=f"CameraTracker.{name}")
+
+    def screen(self):
+        return numpy.asarray(ImageGrab.grab(all_screens=True).convert("RGB")).astype(int)
 
     def picture(self, name):
         ImageGrab.grab(all_screens=True).save(self.results / f"{name}.png")
@@ -149,17 +189,62 @@ class Obs:
     def lines(self, pattern):
         return [line for line in self.log().splitlines() if re.search(pattern, line)]
 
-    def quit(self):
-        self.socket.close()
-        win32gui.PostMessage(self.window, win32con.WM_CLOSE, 0, 0)
-        return self.process.wait(timeout=60)
+    def mark(self):
+        return len(self.log())
 
-    def keep_evidence(self):
+    def wait_for(self, text, seconds, since=0):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if text in self.log()[since:]:
+                return
+            time.sleep(0.2)
+        said = [line for line in self.log()[since:].splitlines() if "[camera-tracker]" in line]
+        raise AssertionError(f"waited {seconds} s for '{text}', but got {said[-6:]}")
+
+    def quit(self):
+        self.remote.close()
+        self.remote = None
+        win32gui.PostMessage(self.window, win32con.WM_CLOSE, 0, 0)
+        code = self.process.wait(timeout=60)
+        leaks = int(self.lines("memory leaks")[-1].rsplit(":", 1)[1])
+        print("exit code", code, "leaks", leaks)
+        assert code == 0, "OBS did not close cleanly"
+        return leaks
+
+    def keep_evidence(self, name):
+        for line in self.lines("camera-tracker"):
+            print(line)
         if self.process and self.process.poll() is None:
             try:
-                self.picture("last")
+                self.picture(f"{name}-last")
             finally:
                 self.process.kill()
-        for kind in ("logs", "crashes", "plugin_config/camera-tracker", "basic/scenes"):
+        for kind in ("logs", "crashes", "plugin_config/camera-tracker"):
             if (CONFIG / kind).exists():
-                shutil.copytree(CONFIG / kind, self.results / kind.replace("/", "_"), dirs_exist_ok=True)
+                shutil.copytree(CONFIG / kind, self.results / name / kind.replace("/", "_"), dirs_exist_ok=True)
+
+
+def move(x, y):
+    win32api.SetCursorPos((round(x), round(y)))
+    time.sleep(0.1)
+
+
+def click(x, y):
+    hold(x, y, 0.06)
+
+
+def hold(x, y, seconds):
+    move(x, y)
+    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+    time.sleep(seconds)
+    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+
+
+def extent(pixels, colour, area):
+    left, top, right, bottom = (round(value) for value in area)
+    left, top = max(0, left), max(0, top)
+    match = (abs(pixels[top:bottom, left:right] - colour) < 14).all(2)
+    rows, columns = numpy.nonzero(match.any(1))[0], numpy.nonzero(match.any(0))[0]
+    if match.sum() < 30:
+        return None
+    return left + columns[0], top + rows[0], left + columns[-1] + 1, top + rows[-1] + 1

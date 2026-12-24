@@ -4,6 +4,7 @@
 
 #include <QApplication>
 #include <QBoxLayout>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QEventLoop>
 #include <QMainWindow>
@@ -38,6 +39,12 @@ public:
 	}
 	void setPicking(bool on) override { now.picking = on; }
 	void unlock() override { now.locked = false; }
+	void calibrate() override
+	{
+		now = {"Calibrating, the camera moves by itself", Tone::Busy};
+		now.calibrating = true;
+	}
+	std::string detector() const override { return "Graphics card, 12 ms per picture"; }
 	void press(int pan, int tilt, bool down) override
 	{
 		log += (down ? "+" : "-") + std::to_string(pan) + "," + std::to_string(tilt) + " ";
@@ -191,6 +198,11 @@ int main(int argc, char **argv)
 	click(button(panel, "Lock a person"));
 	CHECK(app.now.picking && button(panel, "Click them in Preview"));
 	picture(studio.window, "picking.png");
+	app.now = {"Ready", Tone::Good};
+	app.now.pickable = false;
+	wait(150);
+	CHECK(!button(panel, "Lock a person")->isEnabled());
+	app.now.pickable = true;
 
 	app.log.clear();
 	press(arrow(panel, "Tilt down"));
@@ -206,5 +218,15 @@ int main(int argc, char **argv)
 	CHECK(app.source == "a");
 	wait(50);
 	picture(dialog, "settings.png");
+	const auto *reverse = dialog.findChild<QCheckBox *>();
+	CHECK(reverse && !reverse->isChecked());
+	for (QPushButton *found : dialog.findChildren<QPushButton *>())
+		if (found->text() == "Calibrate")
+			click(found);
+	CHECK(app.now.calibrating);
+	app.saved.invertPan = true;
+	wait(250);
+	CHECK(reverse->isChecked() && app.saved.invertPan);
+	picture(dialog, "calibrating.png");
 	std::puts("panel ok");
 }

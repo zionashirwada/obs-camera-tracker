@@ -37,7 +37,7 @@ jobs:
         shell: cmd
         run: |
           set PATH=%CD%\build\_deps\qt-src\bin;%PATH%
-          ctest --test-dir build --output-on-failure --timeout 60
+          ctest --test-dir build -j2 --verbose --timeout 240
       - name: Package
         shell: pwsh
         run: |
@@ -55,10 +55,13 @@ jobs:
           name: CameraTracker
           path: dist/CameraTracker-*
           if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
       - uses: actions/upload-artifact@v7
         with:
           name: symbols
           path: symbols
+          retention-days: 1
 
   obs:
     needs: build
@@ -102,15 +105,30 @@ jobs:
       - name: Check that this OBS has everything the plugin needs
         shell: pwsh
         run: |
-          pip install --quiet websocket-client pillow pywin32 pyserial pefile
+          pip install --quiet websocket-client pillow numpy pywin32 pywinauto pyserial av pefile
           python tests\windows\check_imports.py C:\ProgramData\obs-studio\plugins\camera-tracker\bin\64bit\camera-tracker.dll obs
-      - name: Run in OBS
+      - name: Connect a virtual serial cable
+        shell: pwsh
+        timeout-minutes: 4
+        run: tests\windows\virtual_port.ps1 COM20 COM21
+      - name: Open and close OBS
         shell: pwsh
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null
           python tests\windows\drive_obs.py obs ${{ matrix.obs }} results
+      - name: Boxes on Preview
+        if: always()
+        shell: pwsh
+        timeout-minutes: 8
+        run: python tests\windows\check_boxes.py obs ${{ matrix.obs }} results COM20
+      - name: Follow a person with an emulated Arduino
+        if: always()
+        shell: pwsh
+        timeout-minutes: 8
+        run: python tests\windows\check_following.py obs ${{ matrix.obs }} results COM20 COM21
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: results-${{ matrix.obs }}
           path: results
+          retention-days: 5

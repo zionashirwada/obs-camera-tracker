@@ -65,7 +65,7 @@ public:
 	void stop();
 	Link link() const;
 	Motion motion() const;
-	Motion positionAt(double time) const;
+	Travel travel() const;
 
 	static Motion achievable(Sketch sketch, double pan, double tilt, int topSpeed);
 	static std::string encode(const RigConfig &config, const Motion &motion);
@@ -77,7 +77,7 @@ private:
 	mutable std::mutex mutex;
 	std::condition_variable wake;
 	RigConfig config;
-	Travel travel;
+	Travel path;
 	double refreshed = 0;
 	int stopsLeft = 0;
 	bool pending = false;

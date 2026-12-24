@@ -168,6 +168,9 @@ void Panel::refresh()
 	lock->setText(current.locked    ? tr("Unlock person")
 		      : current.picking ? tr("Click them in Preview")
 					: tr("Lock a person"));
+	lock->setEnabled(current.pickable || current.locked);
+	lock->setToolTip(current.pickable ? tr("Pick who to follow by clicking them in Preview")
+					  : tr("Not available, this OBS version is newer than the plugin"));
 }
 
 void Panel::openSettings()

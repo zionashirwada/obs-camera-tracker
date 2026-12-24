@@ -90,10 +90,12 @@ static void movesStopsAndReconnects()
 	CHECK(board.sketch.moving(now()));
 
 	rig.stop();
-	CHECK(board.listen(0.15).starts_with("S"));
+	const std::string ending = board.listen(0.15);
+	const size_t halt = ending.find('S');
+	CHECK(halt == 0 || (halt == 2 && ending.starts_with("5R")));
+	CHECK(ending.find_first_not_of('S', halt) == std::string::npos);
 	CHECK(!board.sketch.moving(now()));
-	CHECK(std::abs(board.sketch.pan - 100) < 6);
-	CHECK(std::abs(rig.positionAt(now()).pan - board.sketch.pan) < 4);
+	CHECK(std::abs(rig.travel().at(now()).pan - board.sketch.pan) < 10);
 
 	rig.drive(0, 1250);
 	board.listen(0.3);

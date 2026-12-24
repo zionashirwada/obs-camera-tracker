@@ -165,7 +165,7 @@ struct Vision::Models {
 
 Vision::Vision(const std::string &name, Device device)
 {
-	const std::filesystem::path folder(reinterpret_cast<const char8_t *>(name.c_str()));
+	const auto folder = std::filesystem::absolute(reinterpret_cast<const char8_t *>(name.c_str()));
 	loadRuntime(folder);
 	models = std::make_unique<Models>();
 
