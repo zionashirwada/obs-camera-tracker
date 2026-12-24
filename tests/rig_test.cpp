@@ -75,6 +75,9 @@ static void movesStopsAndReconnects()
 	Board board;
 	Rig rig;
 	CHECK(rig.link() == Link::NoPort);
+	rig.drive(1250, 0);
+	std::this_thread::sleep_for(50ms);
+	CHECK(rig.travel().at(now()) == Motion{});
 	rig.configure({board.path});
 	board.listen(0.2);
 	CHECK(rig.link() == Link::Ready);
@@ -107,6 +110,10 @@ static void movesStopsAndReconnects()
 	board.unplug();
 	std::this_thread::sleep_for(700ms);
 	CHECK(rig.link() == Link::Missing);
+	const Motion place = rig.travel().at(now());
+	rig.drive(1250, 0);
+	std::this_thread::sleep_for(50ms);
+	CHECK(rig.travel().at(now()) == place);
 	rig.configure({second.path});
 	second.listen(0.2);
 	CHECK(rig.link() == Link::Ready);

@@ -107,7 +107,7 @@ void Rig::configure(const RigConfig &next)
 Motion Rig::drive(double pan, double tilt, int topSpeed)
 {
 	std::lock_guard lock(mutex);
-	const Motion motion = achievable(config.sketch, pan, tilt, topSpeed);
+	const Motion motion = state == Link::Ready ? achievable(config.sketch, pan, tilt, topSpeed) : Motion{};
 	refreshed = now();
 	change(motion, refreshed);
 	return motion;

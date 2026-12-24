@@ -31,6 +31,7 @@ public:
 	bool panBackwards = false;
 	double furthest = 1e9;
 	bool pictures = true;
+	bool plugged = true;
 	int scenery = 0;
 	bool plain = false;
 	std::function<double(double)> zoom = [](double) { return 1.0; };
@@ -173,6 +174,8 @@ private:
 	void command(const Motion &motion)
 	{
 		commands++;
+		if (!plugged)
+			return;
 		const RigConfig config{"", framing.sketch, panBackwards, false};
 		const Motion real = Rig::achievable(framing.sketch, motion.pan, motion.tilt, 9);
 		if (!(real == believed.rate()) || time - sent >= Rig::resend) {
@@ -275,6 +278,26 @@ static void keepsUpWhenTheVideoStutters()
 		CHECK(std::abs(s.offCentre(1)) < 0.25);
 	}
 	CHECK(std::abs(s.follower.lens().pan / s.panGain - 1) < 0.15);
+}
+
+static void startsGentlyWhenTheArduinoComesLater()
+{
+	Studio s;
+	s.plugged = false;
+	s.actors = {standing(1, 0.35)};
+	s.follower.start();
+	s.run(6);
+	for (int i = 0; i < 30; i++) {
+		s.run(0.07);
+		const auto marks = s.follower.marks(s.time, s.believed);
+		CHECK(marks.size() == 1 && std::abs(marks[0].head.centreX() - s.screen(1).first) < 0.01);
+	}
+	CHECK(!s.follower.state().stuck);
+	s.plugged = true;
+	s.run(0.5);
+	CHECK(s.rig.pan > 0 && s.rig.pan * s.panGain < 0.13);
+	s.run(6);
+	CHECK(std::abs(s.offCentre(1)) < 0.12);
 }
 
 static void followsWhoeverIsClicked()
@@ -603,6 +626,7 @@ int main()
 	bringsThePersonToTheMiddle();
 	keepsUpWithSomeoneWalking();
 	keepsUpWhenTheVideoStutters();
+	startsGentlyWhenTheArduinoComesLater();
 	followsWhoeverIsClicked();
 	waitsForTheLockedPerson();
 	staysCalmWhenTheLensIsZoomedInFrontOfAPlainWall();

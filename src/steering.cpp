@@ -292,7 +292,7 @@ Motion Steering::decide(double now, const Position &position)
 	const double panNeed = urgency(pan, panLeash, -1, framing.pan, here.pan, optics.pan);
 	const double tiltNeed = urgency(tilt, tiltLeash, 1, framing.tilt, here.tilt, optics.tilt);
 
-	moved += last.moving() ? elapsed : 0;
+	moved += here == position(now - elapsed) ? 0 : elapsed;
 	const bool careful = measured < 0.02 && moved < 1;
 	const double top = Rig::speeds[std::clamp(framing.topSpeed, 1, 9) - 1];
 	const auto rate = [&](const Axis &axis, double need, double at, double gain) {
