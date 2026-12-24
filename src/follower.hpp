@@ -73,6 +73,7 @@ private:
 		double time = -1;
 		std::vector<Track> people;
 		int target = 0;
+		int person = 0;
 	};
 
 	void wake();

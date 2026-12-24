@@ -34,38 +34,52 @@ class Sketch:
         return self.command != "S" and now < self.heard + 0.25
 
 
-class Arduino(threading.Thread):
+class Arduino:
     def __init__(self, port, moved=lambda pan, tilt: None, sketch=None):
-        super().__init__(daemon=True)
-        self.wire = serial.Serial(port, 9600, timeout=0)
+        self.wire = serial.Serial(port, 9600, timeout=0.05)
         self.moved = moved
         self.sketch = sketch or Sketch()
         self.heard = []
+        self.shown = None
         self.ending = False
         self.problem = None
+        self.lock = threading.Lock()
+        self.threads = [threading.Thread(target=self.keep, args=(work,), daemon=True) for work in (self.listen, self.show)]
 
-    def run(self):
-        shown, shown_at = None, 0
+    def start(self):
+        for thread in self.threads:
+            thread.start()
+
+    def keep(self, work):
         try:
             while not self.ending:
-                now = time.perf_counter()
-                for byte in self.wire.read(256):
-                    self.sketch.receive(chr(byte), now)
-                    self.heard.append((now, chr(byte)))
-                self.sketch.advance(now)
-                place = (self.sketch.pan, self.sketch.tilt)
-                if place != shown and now - shown_at > 0.03:
-                    self.moved(*place)
-                    shown, shown_at = place, now
-                time.sleep(0.004)
+                work()
         except Exception as problem:
             self.problem = problem
             raise
+
+    def listen(self):
+        letters = self.wire.read(self.wire.in_waiting or 1).decode("ascii")
+        now = time.perf_counter()
+        with self.lock:
+            for letter in letters:
+                self.sketch.receive(letter, now)
+                self.heard.append((now, letter))
+
+    def show(self):
+        with self.lock:
+            self.sketch.advance(time.perf_counter())
+            place = (self.sketch.pan, self.sketch.tilt)
+        if place != self.shown:
+            self.moved(*place)
+            self.shown = place
+        time.sleep(0.03)
 
     def since(self, moment):
         return "".join(letter for when, letter in list(self.heard) if when >= moment)
 
     def close(self):
         self.ending = True
-        self.join()
+        for thread in self.threads:
+            thread.join()
         self.wire.close()

@@ -47,7 +47,13 @@ double believable(double belief, double seen, double steps, double unproven)
 void Response::add(const Shift &shift, double before, double after)
 {
 	samples.push_back({before, after, -shift.x, shift.y});
-	while (samples.size() > 150 || samples.front().after < after - 6)
+	if (samples.size() > 150)
+		samples.pop_front();
+}
+
+void Response::forget(double before)
+{
+	while (!samples.empty() && samples.front().after < before)
 		samples.pop_front();
 }
 
@@ -250,6 +256,7 @@ void Steering::learn(const Shift &shift, double before, double after, const Posi
 	if (unmoved(due.x, shift.x) || unmoved(due.y, shift.y))
 		return;
 	response.add(shift, before, after);
+	response.forget(after - 6);
 	const Response::Fit found = response.fit(position, optics, 0.01);
 	const bool seePan = found.panSeen > 0.02, seeTilt = found.tiltSeen > 0.02;
 	measured = std::max(found.panSeen, found.tiltSeen);
@@ -319,20 +326,24 @@ Motion Steering::decide(double now, const Position &position)
 	return {usable(last.pan), usable(last.tilt)};
 }
 
-Motion Calibration::decide(double now) const
+double Calibration::rate() const
 {
 	static constexpr int speeds[] = {2, 4, 6, 7};
-	if (progress != State::Running || now - legStart > duration())
+	return Rig::speeds[speeds[size]];
+}
+
+Motion Calibration::decide(double now) const
+{
+	if (progress != State::Running || legStart < 0 || now - legStart > duration())
 		return {};
-	const double rate = direction * Rig::speeds[speeds[size]];
-	return axis == 0 ? Motion{rate, 0} : Motion{0, rate};
+	return axis == 0 ? Motion{direction * rate(), 0} : Motion{0, direction * rate()};
 }
 
 void Calibration::observe(const Shift &shift, double before, double after)
 {
+	pause = std::max(shortestPause, 0.2 + 1.7 * (after - before));
 	if (before < start)
 		return;
-	pause = std::max(shortestPause, 0.2 + 1.7 * (after - before));
 	if (shift.measured)
 		response.add(shift, before, after);
 	else
@@ -341,24 +352,36 @@ void Calibration::observe(const Shift &shift, double before, double after)
 
 void Calibration::advance(double now, const Position &position)
 {
-	if (progress != State::Running || now - legStart < duration() + pause)
+	if (progress != State::Running)
+		return;
+	if (legStart < 0) {
+		if (pause > 0)
+			legStart = now;
+		else if (now - start > longestWait)
+			progress = State::NoMovement;
+		return;
+	}
+	if (now - legStart < duration() + pause)
 		return;
 	legStart = now;
 	direction = -direction;
 	if (direction < 0)
 		return;
 
-	const int seenPictures = static_cast<int>(response.size()) + missing;
-	if (seenPictures < 3 && ++repeats < 4)
-		return;
 	if (missing > static_cast<int>(response.size())) {
 		progress = State::NoDetail;
 		return;
 	}
 	const Response::Fit found = response.fit(position, result, 0);
 	const double seen = axis == 0 ? found.panSeen : found.tiltSeen;
+	const double told = axis == 0 ? found.steps.pan : found.steps.tilt;
 	response.clear();
 	missing = 0;
+	if (told < 0.9 * duration() * rate()) {
+		if (++repeats > 3)
+			progress = State::NoMovement;
+		return;
+	}
 	if (seen < 0.08) {
 		if (++size > 3)
 			progress = State::NoMovement;

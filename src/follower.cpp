@@ -8,6 +8,7 @@ constexpr int glanceWidth = 160;
 constexpr int glanceHeight = 90;
 constexpr double shortestPatience = 1;
 constexpr double longestPatience = 3;
+constexpr double slowestCalibration = 5;
 constexpr double longestGuess = 0.25;
 constexpr double unseen = 0.3;
 constexpr double longestStall = 1;
@@ -166,7 +167,7 @@ bool Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
 	}
 	std::erase_if(found, [](const Person &person) { return person.score == 0; });
 
-	bool choose, stuck;
+	bool choose, stuck, calibrating;
 	{
 		std::lock_guard lock(mutex);
 		if (std::exchange(fresh, false)) {
@@ -181,11 +182,12 @@ bool Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
 		}
 		choose = now.tracking;
 		stuck = now.stuck;
+		calibrating = now.calibrating;
 	}
 
 	Shift shift;
 	const double gap = frame.time - before.time;
-	const bool steady = before.time > 0 && gap < longestPatience;
+	const bool steady = before.time > 0 && gap < (calibrating ? slowestCalibration : longestPatience);
 	if (steady) {
 		std::vector<Box> crowd = before.crowd;
 		crowd.insert(crowd.end(), glance.crowd.begin(), glance.crowd.end());
@@ -218,7 +220,7 @@ bool Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
 	const bool visible = target && target->seen == frame.time;
 	if (id != shown.target)
 		steering.release();
-	if (id != shown.target && id && shown.target)
+	if (id && shown.target && tracker.person() != shown.person)
 		steering.changePerson();
 	if (visible && target->sighting.top > 0.01f && target->sighting.bottom < 0.99f)
 		steering.measure(frame.time, target->sighting.height(), position);
@@ -233,7 +235,7 @@ bool Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
 	now.visible = visible;
 	now.searching = tracker.searching();
 	now.recognisable = tracker.recognisable();
-	shown = {frame.time, tracker.people(), id};
+	shown = {frame.time, tracker.people(), id, tracker.person()};
 	before = std::move(glance);
 	return true;
 }

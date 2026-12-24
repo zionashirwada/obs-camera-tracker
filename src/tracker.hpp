@@ -41,10 +41,11 @@ public:
 	bool locked() const { return chosen; }
 	bool searching() const { return !targetId && looking; }
 	bool recognisable() const { return !gallery.empty(); }
+	int person() const { return number; }
 
 private:
 	void predict(double time, const Shift &shift);
-	void match(double time, const std::vector<Person> &found);
+	void match(double time, const std::vector<Person> &found, const Shift &guessed);
 	void lose(double time);
 	void confirm(double time, const Reader &read);
 	void search(double time, const Reader &read);
@@ -60,6 +61,7 @@ private:
 	double lost = 0;
 	int nextId = 1;
 	int targetId = 0;
+	int number = 0;
 	int strangers = 0;
 	bool chosen = false;
 	bool looking = false;

@@ -7,9 +7,10 @@ import time
 import traceback
 
 import av
-import numpy
+import win32api
 import win32con
 import win32gui
+import win32process
 from pywinauto import Application
 
 from arduino import Arduino
@@ -103,9 +104,10 @@ try:
                                     "invert_pan": False, "invert_tilt": False, "auto_pan": True, "auto_tilt": True}, indent=2))
     obs.start()
     hands = Remote()
+    win32process.SetPriorityClass(win32api.GetCurrentProcess(), win32process.HIGH_PRIORITY_CLASS)
     arduino = Arduino(arduino_port, turn)
     arduino.start()
-    obs.wait_for("Ready", 20)
+    obs.wait_for("Ready. Click the gear, then Calibrate", 20)
     main = Application(backend="uia").connect(process=obs.process.pid).window(handle=obs.window)
     buttons = {name: button(main, name) for name in
                ("Pan left", "Pan right", "Tilt up", "Tilt down", "Start tracking", "Stop", "Camera settings")}

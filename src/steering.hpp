@@ -39,6 +39,7 @@ public:
 	};
 
 	void add(const Shift &shift, double before, double after);
+	void forget(double before);
 	void clear() { samples.clear(); }
 	size_t size() const { return samples.size(); }
 	Fit fit(const Position &position, const Lens &belief, double certainty) const;
@@ -124,7 +125,7 @@ class Calibration {
 public:
 	enum class State { Running, Done, NoDetail, NoMovement };
 
-	explicit Calibration(double start) : legStart(start), start(start) {}
+	explicit Calibration(double start) : start(start) {}
 
 	Motion decide(double now) const;
 	void observe(const Shift &shift, double before, double after);
@@ -136,8 +137,10 @@ public:
 
 private:
 	double duration() const { return size < 2 ? 0.25 : 0.5; }
+	double rate() const;
 
 	static constexpr double shortestPause = 0.9;
+	static constexpr double longestWait = 15;
 	State progress = State::Running;
 	Lens result;
 	Response response;
@@ -148,7 +151,7 @@ private:
 	int axis = 0;
 	int size = 0;
 	int direction = 1;
-	double pause = shortestPause;
-	double legStart;
+	double pause = 0;
+	double legStart = -1;
 	double start;
 };

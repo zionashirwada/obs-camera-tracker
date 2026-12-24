@@ -353,6 +353,7 @@ static void staysCalmWhenTheLensIsZoomedInFrontOfAPlainWall()
 	const auto [x, y] = s.screen(2);
 	CHECK(s.follower.pick(x, y));
 	CHECK(settles(2));
+	CHECK(std::abs(s.follower.lens().pan / (s.panGain * lens) - 1) < 0.4);
 }
 
 static void copesWithASlowComputer()
@@ -551,22 +552,36 @@ static void calibratesFromThePicture()
 		CHECK(std::abs(s.rig.pan * gain) < 0.05 && std::abs(s.rig.tilt * s.tiltGain) < 0.05);
 	}
 
-	for (const double wait : {0.3, 0.7, 1.0, 1.4}) {
-		Studio slow;
-		slow.thinking = 1.2;
-		slow.frameEvery = 1.8;
-		slow.run(wait);
-		slow.follower.calibrate(slow.time);
-		slow.run(40);
-		const auto learned = slow.follower.calibrated();
-		CHECK(learned && std::abs(learned->lens.pan / slow.panGain - 1) < 0.06);
+	for (const double look : {1.2, 2.2, 3.0})
+		for (const double wait : {0.3, 0.7, 1.0, 1.4}) {
+			Studio slow;
+			slow.thinking = look;
+			slow.frameEvery = look * 1.5;
+			slow.run(wait);
+			slow.follower.calibrate(slow.time);
+			slow.run(look * 35);
+			const auto learned = slow.follower.calibrated();
+			CHECK(learned && std::abs(learned->lens.pan / slow.panGain - 1) < 0.06);
+			CHECK(std::abs(learned->lens.tilt / slow.tiltGain - 1) < 0.06);
+		}
+
+	Studio zoomed;
+	zoomed.panGain = 0.03;
+	zoomed.thinking = 1.2;
+	zoomed.frameEvery = 1.8;
+	zoomed.follower.calibrate(zoomed.time);
+	while (zoomed.follower.state().calibrating && zoomed.time < 100) {
+		zoomed.run(0.1);
+		CHECK(std::abs(zoomed.rig.pan) < 40);
 	}
+	CHECK(zoomed.follower.state().note == Note::NoMovement);
 
 	Studio blind;
 	blind.pictures = false;
 	blind.follower.calibrate(blind.time);
-	blind.run(20);
-	CHECK(!blind.follower.state().active() && blind.still(2));
+	for (int second = 0; second < 20; second++)
+		CHECK(blind.still(1));
+	CHECK(!blind.follower.state().active());
 
 	Studio unplugged;
 	unplugged.panGain = unplugged.tiltGain = 0;

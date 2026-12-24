@@ -26,6 +26,16 @@ Box blend(const Box &from, const Box &to, float place, float size)
 	return {x - width, y - height, x + width, y + height};
 }
 
+Box settled(const Box &head, const Box &seen, const Shift &guessed)
+{
+	const float length = guessed.x * guessed.x + guessed.y * guessed.y;
+	if (length == 0)
+		return head;
+	const float back = ((head.centreX() - seen.centreX()) * guessed.x + (head.centreY() - seen.centreY()) * guessed.y) / length;
+	const float share = std::clamp(back, 0.f, 1.f);
+	return head.moved(-share * guessed.x, -share * guessed.y);
+}
+
 float prominence(const Track &track)
 {
 	const float height = track.head.height();
@@ -55,7 +65,7 @@ void Tracker::update(double time, const std::vector<Person> &found, const Shift 
 		lose(time);
 	}
 	predict(time, shift);
-	match(time, found);
+	match(time, found, shift.measured ? Shift{} : shift);
 	if (targetId && !target())
 		lose(time);
 	confirm(time, read);
@@ -78,7 +88,7 @@ void Tracker::predict(double time, const Shift &shift)
 	}
 }
 
-void Tracker::match(double time, const std::vector<Person> &found)
+void Tracker::match(double time, const std::vector<Person> &found, const Shift &guessed)
 {
 	struct Pair {
 		size_t track, person;
@@ -93,8 +103,9 @@ void Tracker::match(double time, const std::vector<Person> &found)
 			if (size < 0.55f || size > 1.8f)
 				continue;
 			const float reach = std::min(3.f, 0.7f + 5 * static_cast<float>(time - track.seen));
-			const float away = distance(track.head, person.head);
-			const float over = track.head.overlap(person.head);
+			const Box head = settled(track.head, person.head, guessed);
+			const float away = distance(head, person.head);
+			const float over = head.overlap(person.head);
 			if (away > reach || (person.score < sure && over < 0.3f))
 				continue;
 			const float bodies = track.body && person.body ? track.body->overlap(*person.body) : 0;
@@ -109,6 +120,7 @@ void Tracker::match(double time, const std::vector<Person> &found)
 			continue;
 		const Person &person = found[pair.person];
 		taken[pair.person] = true;
+		track.head = settled(track.head, person.head, guessed);
 		const float elapsed = static_cast<float>(std::max(0.02, time - track.seen));
 		const float pull = std::min(1.f, 6 * elapsed);
 		track.speedX = std::clamp(track.speedX + pull * (person.head.centreX() - track.head.centreX()) / elapsed, -2.f, 2.f);
@@ -231,6 +243,7 @@ void Tracker::pick(double time)
 void Tracker::take(int id)
 {
 	targetId = id;
+	number++;
 	looking = false;
 	strangers = 0;
 	gallery.clear();
@@ -242,13 +255,17 @@ int Tracker::nearest(const std::vector<Track> &people, float x, float y)
 {
 	int best = 0;
 	float closest = 0;
+	double latest = 0;
+	for (const Track &track : people)
+		latest = std::max(latest, track.seen);
 	for (const Track &track : people) {
 		const Box &head = track.head;
 		const Box around{head.left - head.width() / 2, head.top - head.height() / 2, head.right + head.width() / 2,
 			       head.bottom + head.height() / 2};
 		if (!around.contains(x, y) && !(track.body && track.body->contains(x, y)))
 			continue;
-		const float away = std::hypot((x - head.centreX()) / head.width(), (y - head.centreY()) / head.height());
+		const float gone = static_cast<float>(latest - track.seen);
+		const float away = std::hypot((x - head.centreX()) / head.width(), (y - head.centreY()) / head.height()) + 10 * gone;
 		if (!best || away < closest) {
 			best = track.id;
 			closest = away;

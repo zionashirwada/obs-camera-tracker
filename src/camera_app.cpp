@@ -514,5 +514,9 @@ Status CameraApp::status() const
 		return say(Tone::Good, "Moving");
 	if (now.note == Note::Calibrated)
 		return say(Tone::Good, "Calibrated");
-	return say(Tone::Good, now.locked ? "Locked, press Start to follow" : "Ready");
+	if (now.locked)
+		return say(Tone::Good, "Locked, press Start to follow");
+	if (follower.lens().pan == Lens{}.pan)
+		return say(Tone::Busy, "Ready. Click the gear, then Calibrate");
+	return say(Tone::Good, "Ready");
 }

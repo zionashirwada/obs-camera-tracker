@@ -54,6 +54,7 @@ It has been tested on a simulated Nano, not yet on a real one. Keep a copy of yo
 
 | It says | Do this |
 | --- | --- |
+| Ready. Click the gear, then Calibrate | It does not know yet how fast your camera turns. With a zoomed-in lens it would turn too far, so do this before the first start |
 | Arduino not connected | Check the USB cable, and close the test app if it is open. It reconnects by itself |
 | Choose the camera in settings | Click the gear and pick the ATEM Mini source |
 | No picture from the camera | Check that the source shows a picture in OBS |

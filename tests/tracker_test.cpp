@@ -86,6 +86,41 @@ static void followsTheClickedPerson()
 	CHECK(s.followed() == 2 && !s.tracker.locked());
 }
 
+static void clickChoosesSomeoneWhoIsStillThere()
+{
+	Stage s;
+	s.actors = {{1, 0.5f}};
+	s.run(0.5);
+	s.actors = {{2, 0.5f}};
+	s.actors[0].size = 0.3f;
+	s.run(0.2);
+	CHECK(s.lock(0.5f, 0.4f));
+	s.step();
+	CHECK(s.followed() == 2);
+}
+
+static void keepsPeopleWhenTheirShiftIsOnlyGuessed()
+{
+	for (const float guess : {1.f, 2.f, 4.f}) {
+		Stage s;
+		s.actors = {{1, 0.45f}, {2, 0.8f}};
+		for (Actor &actor : s.actors) {
+			actor.size = 0.05f;
+			actor.facing = false;
+		}
+		s.run(0.5);
+		CHECK(s.lock(0.8f, 0.4f));
+		const int id = s.tracker.target()->id;
+		for (int i = 0; i < 26; i++) {
+			const float shift = i < 20 ? -0.02f : 0;
+			for (Actor &actor : s.actors)
+				actor.x += shift;
+			s.step({guess * shift, 0, false, false});
+			CHECK(s.followed() == 2 && s.tracker.target()->id == id);
+		}
+	}
+}
+
 static void keepsTheRightPersonWhenTwoCross()
 {
 	for (const float speed : {0.004f, 0.01f, 0.02f, 0.03f}) {
@@ -114,6 +149,7 @@ static void neverSwapsToSomeoneElse()
 	s.run(0.5);
 	CHECK(s.lock(0.5f, 0.4f));
 	s.run(1);
+	const int person = s.tracker.person();
 	s.actors = {{2, 0.52f}};
 	double wrong = 0;
 	for (int i = 0; i < 200; i++) {
@@ -126,6 +162,9 @@ static void neverSwapsToSomeoneElse()
 	s.actors.push_back({1, 0.15f});
 	s.run(1);
 	CHECK(s.followed() == 1 && !s.tracker.searching());
+	CHECK(s.tracker.person() == person);
+	CHECK(s.lock(0.52f, 0.4f));
+	CHECK(s.tracker.person() != person);
 }
 
 static void waitsForTheFaceAfterACut()
@@ -246,6 +285,8 @@ static void followsWhileTheCameraPans()
 int main()
 {
 	followsTheClickedPerson();
+	clickChoosesSomeoneWhoIsStillThere();
+	keepsPeopleWhenTheirShiftIsOnlyGuessed();
 	keepsTheRightPersonWhenTwoCross();
 	neverSwapsToSomeoneElse();
 	waitsForTheFaceAfterACut();
