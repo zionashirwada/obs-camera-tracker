@@ -140,11 +140,14 @@ try:
     check_projector("PROGRAM")
     wait_for_green_box("before recording")
     obs.request("StartRecord")
-    time.sleep(3)
+    time.sleep(4)
     wait_for_green_box("while recording")
     obs.picture("recording")
     video = obs.request("StopRecord")["outputPath"]
-    time.sleep(2)
+    deadline = time.time() + 30
+    while obs.request("GetRecordStatus")["outputActive"]:
+        assert time.time() < deadline, "the recording does not end"
+        time.sleep(0.2)
     count = 0
     with av.open(video) as film:
         for count, frame in enumerate(film.decode(video=0), 1):

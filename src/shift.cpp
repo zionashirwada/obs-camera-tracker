@@ -9,6 +9,9 @@ constexpr int patch = 12;
 constexpr int coarse = 4;
 constexpr int block = 5;
 constexpr float sameSpot = 0.6f;
+constexpr float leastDetail = 0.5f;
+constexpr float sameBackground = 0.77f;
+constexpr float samePicture = 0.55f;
 
 Gray reduce(const Gray &from, int by)
 {
@@ -98,7 +101,7 @@ std::optional<Step> follow(const Gray &a, const Gray &b, int left, int top, Step
 			yy += gy * gy;
 		}
 	const float weakest = (xx + yy - std::sqrt((xx - yy) * (xx - yy) + 4 * xy * xy)) / 2;
-	if (weakest < 4.f * patch * patch)
+	if (weakest < leastDetail * patch * patch)
 		return {};
 
 	const float determinant = xx * yy - xy * xy;
@@ -145,7 +148,10 @@ std::optional<Step> follow(const Gray &a, const Gray &b, int left, int top, Step
 Shift measureShift(const Gray &before, const Gray &after, const std::vector<Box> &people)
 {
 	const Gray smallBefore = reduce(before, coarse), smallAfter = reduce(after, coarse);
-	const std::vector<uint8_t> smallMask = covered(smallBefore, people);
+	std::vector<uint8_t> smallMask = covered(smallBefore, people);
+	const bool hidden = std::count(smallMask.begin(), smallMask.end(), 0) * 7 < static_cast<int>(smallMask.size());
+	if (hidden)
+		smallMask.assign(smallMask.size(), 0);
 	const int reachX = smallBefore.width / 3, reachY = smallBefore.height / 3;
 	Step guess{};
 	float alike = likeness(smallBefore, smallAfter, smallMask, 0, 0) + 0.02f;
@@ -193,6 +199,6 @@ Shift measureShift(const Gray &before, const Gray &after, const std::vector<Box>
 		result.x = centre.x / before.width;
 		result.y = centre.y / before.height;
 	}
-	result.cut = alike < 0.77f && !result.measured;
+	result.cut = !result.measured && alike < (hidden ? samePicture : sameBackground);
 	return result;
 }

@@ -7,10 +7,8 @@ Needs Windows 10 or 11 and OBS 30.2 or newer. Works with the Arduino sketch you 
 ## Install
 
 1. Close the old test app. Only one program can use the Arduino port at a time.
-2. Close OBS and run `CameraTracker-1.0.0-setup.exe`. Windows may say the publisher is unknown because the installer is not signed: click **More info**, then **Run anyway**.
+2. Close OBS and run `CameraTracker-1.0.0-setup.exe` from the [Releases page](../../releases). Windows may say the publisher is unknown because the installer is not signed: click **More info**, then **Run anyway**.
 3. Open OBS and turn on **Studio Mode**. Without it, the controls sit to the right of the picture.
-
-To try it without touching your normal OBS, unpack a portable OBS into its own folder, unpack `CameraTracker-1.0.0-portable.zip` over it, and create an empty file named `portable_mode.txt` next to its `bin` folder.
 
 ## First use
 

@@ -86,7 +86,8 @@ def session(name, wanted, zoom=None, scrolled=(0.0, 0.0), **environment):
     if zoom:
         collection = {"scaling_enabled": True, "scaling_level": zoom, "scaling_off_x": scrolled[0], "scaling_off_y": scrolled[1]}
     scenes = [layouts[key][0] for key in layouts] + [scene("Slides")]
-    obs.configure([camera, bunch], scenes, camera["uuid"], {"port": port}, **collection)
+    obs.configure([camera, bunch], scenes, camera["uuid"],
+                  {"port": port, "follow_pan": False, "follow_tilt": False}, **collection)
     try:
         obs.start(**environment)
         obs.wait_for("Ready", 20)

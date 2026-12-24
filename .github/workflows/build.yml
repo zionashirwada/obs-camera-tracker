@@ -39,16 +39,12 @@ jobs:
           $version = (Select-String -Path CMakeLists.txt -Pattern 'VERSION (\d+\.\d+\.\d+) LANG').Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" installer\setup.iss
           if ($LASTEXITCODE) { exit 1 }
-          New-Item -ItemType Directory portable\obs-plugins\64bit, portable\data\obs-plugins | Out-Null
-          Copy-Item dist\camera-tracker\bin\64bit\camera-tracker.dll portable\obs-plugins\64bit
-          Copy-Item -Recurse dist\camera-tracker\data portable\data\obs-plugins\camera-tracker
-          Compress-Archive portable\* "dist\CameraTracker-$version-portable.zip"
           New-Item -ItemType Directory symbols | Out-Null
           Copy-Item build\camera-tracker.pdb symbols
       - uses: actions/upload-artifact@v7
         with:
           name: CameraTracker
-          path: dist/CameraTracker-*
+          path: dist/CameraTracker-*-setup.exe
           if-no-files-found: error
           retention-days: 1
           compression-level: 0

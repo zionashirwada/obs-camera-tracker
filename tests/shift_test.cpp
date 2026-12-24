@@ -32,10 +32,10 @@ static Gray room(unsigned number, double left, double top)
 	return gray;
 }
 
-static Gray view(double left, double top, float gain = 1, double person = -100, unsigned seed = 1)
+static Gray view(double left, double top, float gain = 1, double person = -100, unsigned seed = 1, float grain = 1.5f)
 {
 	std::mt19937 random(seed);
-	std::normal_distribution<float> noise(0, 1.5f);
+	std::normal_distribution<float> noise(0, grain);
 	Gray gray{160, 90, std::vector<float>(160 * 90)};
 	for (int y = 0; y < 90; y++)
 		for (int x = 0; x < 160; x++) {
@@ -66,6 +66,8 @@ int main()
 	for (unsigned seed = 10; seed < 40; seed++) {
 		const Shift walking = measureShift(view(0, 0, 1, 75, seed), view(3, 0, 1, 84, seed + 100), person);
 		CHECK(walking.measured && std::abs(walking.x * 160 + 3) < 0.2);
+		const Shift dark = measureShift(view(0, 0, 0.35f, 75, seed, 0.3f), view(9, 0, 0.35f, 80, seed + 100, 0.3f), person);
+		CHECK(dark.measured && std::abs(dark.x * 160 + 9) < 0.2);
 	}
 
 	std::mt19937 random(9);
@@ -76,6 +78,10 @@ int main()
 		const Shift moved = measureShift(here, room(number, x, y), {});
 		CHECK(!moved.cut && (!moved.measured || std::abs(moved.x * 160 + x) < 0.5));
 		CHECK(measureShift(here, room(number + 1000, 0, 0), {}).cut);
+		const std::vector<Box> closeUp = {{0, 0, 1, 1}};
+		const Shift filled = measureShift(here, room(number, x / 9, y / 9), closeUp);
+		CHECK(!filled.cut && !filled.measured);
+		CHECK(measureShift(here, room(number + 1000, 0, 0), closeUp).cut);
 	}
 	CHECK(!measureShift(Gray{160, 90, std::vector<float>(160 * 90, 4)}, Gray{160, 90, std::vector<float>(160 * 90, 4)}, {})
 		       .measured);
