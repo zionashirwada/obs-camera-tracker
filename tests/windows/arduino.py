@@ -35,11 +35,11 @@ class Sketch:
 
 
 class Arduino(threading.Thread):
-    def __init__(self, port, moved):
+    def __init__(self, port, moved=lambda pan, tilt: None, sketch=None):
         super().__init__(daemon=True)
         self.wire = serial.Serial(port, 9600, timeout=0)
         self.moved = moved
-        self.sketch = Sketch()
+        self.sketch = sketch or Sketch()
         self.heard = []
         self.ending = False
         self.problem = None

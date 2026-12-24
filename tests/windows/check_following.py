@@ -5,6 +5,8 @@ import traceback
 
 import av
 import numpy
+import win32con
+import win32gui
 from pywinauto import Application
 
 from arduino import Arduino
@@ -56,6 +58,28 @@ def settled(seconds, limit):
     raise AssertionError(f"the camera did not settle on the person, the head is at {head()}")
 
 
+def without_boxes(pixels, area, where):
+    left, top, right, bottom = area
+    assert pixels[top:bottom, left:right].std() > 15, f"{where} shows no picture"
+    for colour in (GREEN, AMBER):
+        assert not extent(pixels, colour, area), f"a box is in {where}"
+
+
+def check_projector(kind):
+    before = {handle for handle, _ in obs.windows()}
+    obs.request("OpenVideoMixProjector", videoMixType=f"OBS_WEBSOCKET_VIDEO_MIX_TYPE_{kind}", monitorIndex=-1)
+    time.sleep(1.5)
+    projector = next(handle for handle, _ in obs.windows() if handle not in before)
+    win32gui.SetWindowPos(projector, win32con.HWND_TOPMOST, 100, 100, 1200, 720, 0)
+    time.sleep(1.5)
+    obs.picture(f"projector-{kind.lower()}")
+    left, top, right, bottom = win32gui.GetClientRect(projector)
+    left, top = win32gui.ClientToScreen(projector, (left, top))
+    without_boxes(obs.screen(), (left, top, left + right, top + bottom), f"the {kind.lower()} projector")
+    win32gui.PostMessage(projector, win32con.WM_CLOSE, 0, 0)
+    time.sleep(0.5)
+
+
 try:
     obs.configure([photo], [stage, camera, slides], camera["uuid"], {"port": plugin_port})
     obs.start()
@@ -91,6 +115,8 @@ try:
 
     obs.request("SetCurrentProgramScene", sceneName="Stage")
     time.sleep(1)
+    check_projector("PREVIEW")
+    check_projector("PROGRAM")
     obs.request("StartRecord")
     time.sleep(3)
     video = obs.request("StopRecord")["outputPath"]
@@ -100,8 +126,17 @@ try:
     print(video, len(frames), "frames")
     assert len(frames) > 20
     for frame in frames[:: len(frames) // 5]:
-        for colour in (GREEN, AMBER):
-            assert not extent(frame, colour, (0, 0, frame.shape[1], frame.shape[0])), "a box is in the recording"
+        without_boxes(frame, (0, 0, frame.shape[1], frame.shape[0]), "the recording")
+
+    since = obs.mark()
+    arduino.close()
+    obs.wait_for("Arduino not connected", 10, since)
+    obs.picture("cable-pulled")
+    since = obs.mark()
+    arduino = Arduino(arduino_port, turn, arduino.sketch)
+    arduino.start()
+    obs.wait_for("Following", 10, since)
+    settled(1, 30)
 
     click(*buttons["Stop"])
     began = time.perf_counter() + 0.3

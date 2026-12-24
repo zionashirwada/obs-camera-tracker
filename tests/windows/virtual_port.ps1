@@ -19,7 +19,7 @@ $store.Add($signature.SignerCertificate)
 $store.Close()
 
 Set-Location $home0
-& .\setupc.exe --silent install "PortName=$First,EmuOverrun=yes" "PortName=$Second,EmuOverrun=yes"
+& .\setupc.exe --silent install "PortName=$First" "PortName=$Second"
 if ($LASTEXITCODE) { throw "port setup ended with $LASTEXITCODE" }
 foreach ($try in 1..60) {
     $ports = [System.IO.Ports.SerialPort]::GetPortNames()

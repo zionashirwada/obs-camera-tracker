@@ -32,6 +32,11 @@ def picture(name, file):
     return source("image_source", name, {"file": str(PICTURES / file).replace("\\", "/")})
 
 
+def film(name, file):
+    settings = {"is_local_file": True, "local_file": str(PICTURES / file).replace("\\", "/"), "looping": True}
+    return source("ffmpeg_source", name, settings)
+
+
 def layout(placed):
     items = [
         {

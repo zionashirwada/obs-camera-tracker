@@ -3,7 +3,8 @@ import sys
 import time
 import traceback
 
-from obs_session import AMBER, GREEN, Obs, click, extent, group, picture, scene
+from arduino import Arduino
+from obs_session import AMBER, GREEN, Obs, click, extent, film, group, picture, scene
 
 HEADS = {"left": (0.157, 0.149, 0.356, 0.581), "right": (0.639, 0.113, 0.847, 0.551)}
 WIDTH, HEIGHT = 768, 432
@@ -70,6 +71,7 @@ layouts = {
 
 obs = Obs(*sys.argv[1:4])
 port = sys.argv[4]
+Arduino(sys.argv[5]).start()
 problems = []
 
 
@@ -140,7 +142,9 @@ def compare(name, shown, colours):
 
 try:
     session("boxes", layouts)
-    session("zoomed", ["Plain", "Cropped"], zoom=-4, QT_SCALE_FACTOR="1.25")
+    camera.update({**film("Camera", "pair.mp4"), "uuid": camera["uuid"]})
+    reports_zoom = obs.version >= 31 << 24 | 1 << 16
+    session("zoomed", ["Plain", "Cropped"], zoom=-4 if reports_zoom else None, QT_SCALE_FACTOR="1.25")
     print("\n".join(problems) or "passed")
 except Exception:
     traceback.print_exc()

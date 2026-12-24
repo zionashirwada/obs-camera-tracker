@@ -1,7 +1,8 @@
-Still pictures used only by the automatic tests. They are not part of the installed plugin.
+Pictures used only by the automatic tests. They are not part of the installed plugin.
 
 pair.jpg   Frame from "head-pose-face-detection-female-and-male.mp4" in the Intel IoT DevKit sample videos
            https://github.com/intel-iot-devkit/sample-videos, CC BY 4.0. Unchanged apart from saving as a still.
+pair.mp4   The same frame shown for three seconds.
 stage.jpg  Frame from "Climate change is simple: David Roberts at TEDxTheEvergreenStateCollege"
            https://commons.wikimedia.org/wiki/File:Climate_change_is_simple_David_Roberts_at_TEDxTheEvergreenStateCollege.webm
            TEDx Talks, CC BY 3.0. The background is extended at the sides and the top.

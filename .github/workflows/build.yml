@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        obs: ${{ fromJSON(inputs.every_obs && '["30.2.3","31.1.2","32.2.2","33.0.3"]' || '["33.0.3"]') }}
+        obs: ${{ fromJSON((inputs.every_obs || github.ref_type == 'tag') && '["30.2.3","31.1.2","32.2.2","33.0.3"]' || '["33.0.3"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -121,7 +121,7 @@ jobs:
         if: always()
         shell: pwsh
         timeout-minutes: 8
-        run: python tests\windows\check_boxes.py obs ${{ matrix.obs }} results COM20
+        run: python tests\windows\check_boxes.py obs ${{ matrix.obs }} results COM20 COM21
       - name: Follow a person with an emulated Arduino
         if: always()
         shell: pwsh
@@ -133,3 +133,21 @@ jobs:
           name: results-${{ matrix.obs }}
           path: results
           retention-days: 5
+
+  release:
+    needs: [build, obs]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: CameraTracker
+          path: files
+      - name: Publish the installer on this repository's release page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" files/* --title "Camera Tracker ${GITHUB_REF_NAME#v}" --notes "Run the setup file on the PC with OBS (30.2 or newer). First steps: [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install)."
