@@ -383,8 +383,8 @@ void CameraApp::pilot()
 	bool watching = false;
 	while (!quitting) {
 		const bool active = follower.state().active();
-		if (active && !watching)
-			awake = now();
+		if (active != watching)
+			awake = active ? now() : std::numeric_limits<double>::infinity();
 		watching = active;
 		eye.watch(active);
 		{

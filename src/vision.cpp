@@ -129,7 +129,7 @@ Ort::SessionOptions options(int threads)
 {
 	const int half = static_cast<int>(std::thread::hardware_concurrency()) / 2;
 	Ort::SessionOptions result;
-	result.SetIntraOpNumThreads(std::clamp(half, 1, threads));
+	result.SetIntraOpNumThreads(std::min(threads, std::max(2, half)));
 	result.SetInterOpNumThreads(1);
 	result.AddConfigEntry("session.intra_op.allow_spinning", "0");
 	return result;

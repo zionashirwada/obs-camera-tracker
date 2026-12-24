@@ -110,16 +110,18 @@ public:
 private:
 	double duration() const { return size < 2 ? 0.25 : 0.5; }
 
-	static constexpr double settle = 0.9;
+	static constexpr double shortestPause = 0.9;
 	State progress = State::Running;
 	Lens result;
 	Response response;
 	bool reversed[2]{};
 	double delays[2]{};
 	int missing = 0;
+	int repeats = 0;
 	int axis = 0;
 	int size = 0;
 	int direction = 1;
+	double pause = shortestPause;
 	double legStart;
 	double start;
 };

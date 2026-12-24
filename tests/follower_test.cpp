@@ -424,6 +424,23 @@ static void calibratesFromThePicture()
 		CHECK(std::abs(s.rig.pan * gain) < 0.05 && std::abs(s.rig.tilt * s.tiltGain) < 0.05);
 	}
 
+	for (const double wait : {0.3, 0.7, 1.0, 1.4}) {
+		Studio slow;
+		slow.thinking = 1.2;
+		slow.frameEvery = 1.8;
+		slow.run(wait);
+		slow.follower.calibrate(slow.time);
+		slow.run(40);
+		const auto learned = slow.follower.calibrated();
+		CHECK(learned && std::abs(learned->lens.pan / slow.panGain - 1) < 0.06);
+	}
+
+	Studio blind;
+	blind.pictures = false;
+	blind.follower.calibrate(blind.time);
+	blind.run(20);
+	CHECK(!blind.follower.state().active() && blind.still(2));
+
 	Studio unplugged;
 	unplugged.panGain = unplugged.tiltGain = 0;
 	unplugged.follower.calibrate(unplugged.time);

@@ -59,7 +59,7 @@ private:
 	Follower follower;
 	std::atomic<Health> health = Health::Idle;
 	std::atomic<double> waitingSince = 0;
-	std::atomic<double> awake = 0;
+	std::atomic<double> awake = std::numeric_limits<double>::infinity();
 	std::atomic<double> lookTime = 0;
 	std::atomic<bool> onProcessor = false;
 	std::atomic<bool> inPreview = false;

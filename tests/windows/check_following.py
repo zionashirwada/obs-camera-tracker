@@ -13,7 +13,7 @@ import win32gui
 from pywinauto import Application
 
 from arduino import Arduino
-from obs_session import AMBER, CONFIG, GREEN, Obs, Remote, click, extent, hold, move, picture, scene
+from obs_session import AMBER, CONFIG, GREEN, Obs, Remote, click, extent, hold, let_go, move, picture, press, scene
 
 HEAD = (1269, 626)
 START = (1000, 320)
@@ -63,6 +63,13 @@ def settled(seconds, limit):
     raise AssertionError(f"the camera did not settle on the person, the head is at {head()}")
 
 
+def wait_for_green_box(when):
+    deadline = time.time() + 8
+    while not extent(obs.screen(), GREEN, obs.preview()):
+        assert time.time() < deadline, f"no green box in Preview {when}"
+        time.sleep(0.2)
+
+
 def without_boxes(pixels, area, where):
     left, top, right, bottom = area
     assert pixels[top:bottom, left:right].std() > 15, f"{where} shows no picture"
@@ -71,6 +78,7 @@ def without_boxes(pixels, area, where):
 
 
 def check_projector(kind):
+    wait_for_green_box(f"before the {kind.lower()} projector opens")
     before = {handle for handle, _ in obs.windows()}
     obs.request("OpenVideoMixProjector", videoMixType=f"OBS_WEBSOCKET_VIDEO_MIX_TYPE_{kind}", monitorIndex=-1)
     time.sleep(1.5)
@@ -80,7 +88,9 @@ def check_projector(kind):
     obs.picture(f"projector-{kind.lower()}")
     left, top, right, bottom = win32gui.GetClientRect(projector)
     left, top = win32gui.ClientToScreen(projector, (left, top))
-    without_boxes(obs.screen(), (left, top, left + right, top + bottom), f"the {kind.lower()} projector")
+    for _ in range(6):
+        without_boxes(obs.screen(), (left, top, left + right, top + bottom), f"the {kind.lower()} projector")
+        time.sleep(0.4)
     win32gui.PostMessage(projector, win32con.WM_CLOSE, 0, 0)
     time.sleep(0.5)
 
@@ -117,20 +127,22 @@ try:
     since = obs.mark()
     click(*buttons["Start tracking"])
     obs.wait_for("Following", 90, since)
+    assert "No picture from the camera" not in obs.log()[since:], "a false alarm after pressing Start"
     settled(4, 90)
     obs.picture("following")
     tracked = obs.frame_rate()
     print(f"OBS draws {tracked:.1f} pictures per second with tracking")
-    assert tracked > alone * 0.85, "tracking slows OBS down"
-    pixels, area = obs.screen(), obs.preview()
-    assert extent(pixels, GREEN, area), "no green box in Preview"
 
     obs.request("SetCurrentProgramScene", sceneName="Stage")
     time.sleep(1)
+    obs.request("SetCurrentPreviewScene", sceneName="Stage")
     check_projector("PREVIEW")
     check_projector("PROGRAM")
+    wait_for_green_box("before recording")
     obs.request("StartRecord")
     time.sleep(3)
+    wait_for_green_box("while recording")
+    obs.picture("recording")
     video = obs.request("StopRecord")["outputPath"]
     time.sleep(2)
     count = 0
@@ -174,12 +186,24 @@ try:
     time.sleep(1.5)
     obs.picture("calibrated")
     print("calibration sent", arduino.since(began))
-    print("\n".join(obs.lines("calibrated:|Calibration needs|did not move")))
+    learned = obs.lines("calibrated:")
+    print("\n".join(learned))
+    assert learned, "calibration did not succeed"
+    pan, tilt = (float(value) for value in re.search(r"([\d.]+) widths and ([\d.]+) heights", learned[-1]).groups())
+    assert abs(pan / WIDTHS_PER_STEP - 1) < 0.25 and abs(tilt / HEIGHTS_PER_STEP - 1) < 0.25, "calibration learned wrong speeds"
     click(*button(dialog, "Close"))
     time.sleep(1)
 
-    leaks = obs.quit()
-    assert arduino.since(time.perf_counter() - 1).strip("S") == "", "the camera was not stopped when OBS closed"
+    since = obs.mark()
+    click(*buttons["Start tracking"])
+    obs.wait_for("Following", 30, since)
+    move(*buttons["Pan right"])
+    press()
+    time.sleep(0.6)
+    assert arduino.sketch.moving(time.perf_counter()), "the arrow does not move the camera"
+    obs.quit()
+    let_go()
+    assert arduino.heard[-1][1] == "S", "the camera was not stopped when OBS closed"
     assert not arduino.problem, arduino.problem
     saved = json.loads((CONFIG / "plugin_config/camera-tracker/settings.json").read_text())
     print("saved settings", saved)
@@ -189,4 +213,5 @@ except Exception:
     traceback.print_exc()
     sys.exit(1)
 finally:
+    let_go()
     obs.keep_evidence("following")

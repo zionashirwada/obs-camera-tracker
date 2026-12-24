@@ -253,11 +253,19 @@ def click(x, y):
     hold(x, y, 0.06)
 
 
+def press():
+    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+
+
+def let_go():
+    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+
+
 def hold(x, y, seconds):
     move(x, y)
-    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+    press()
     time.sleep(seconds)
-    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+    let_go()
 
 
 def extent(pixels, colour, area):

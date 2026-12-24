@@ -242,6 +242,7 @@ void Calibration::observe(const Shift &shift, double before, double after)
 {
 	if (before < start)
 		return;
+	pause = std::max(shortestPause, 0.2 + 1.7 * (after - before));
 	if (shift.measured)
 		response.add(shift, before, after);
 	else
@@ -250,13 +251,16 @@ void Calibration::observe(const Shift &shift, double before, double after)
 
 void Calibration::advance(double now, const Position &position)
 {
-	if (progress != State::Running || now - legStart < duration() + settle)
+	if (progress != State::Running || now - legStart < duration() + pause)
 		return;
 	legStart = now;
 	direction = -direction;
 	if (direction < 0)
 		return;
 
+	const int seenPictures = static_cast<int>(response.size()) + missing;
+	if (seenPictures < 3 && ++repeats < 4)
+		return;
 	if (missing > static_cast<int>(response.size())) {
 		progress = State::NoDetail;
 		return;
