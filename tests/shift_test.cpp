@@ -12,6 +12,26 @@ static float stage(double x, double y)
 	return static_cast<float>(value);
 }
 
+static Gray room(unsigned number, double left, double top)
+{
+	std::mt19937 random(number);
+	std::uniform_real_distribution<double> phase(0, 6.28), pitch(0.02, 0.46);
+	std::normal_distribution<double> noise(0, 1.5);
+	double waves[9][4];
+	for (auto &wave : waves)
+		for (int i = 0; i < 4; i++)
+			wave[i] = i < 2 ? phase(random) : pitch(random);
+	Gray gray{160, 90, std::vector<float>(160 * 90)};
+	for (int y = 0; y < 90; y++)
+		for (int x = 0; x < 160; x++) {
+			double value = 90 + noise(random);
+			for (const auto &wave : waves)
+				value += 9 * std::sin((x + left) * wave[2] + wave[0]) * std::cos((y + top) * wave[3] + wave[1]);
+			gray.pixels[static_cast<size_t>(y) * 160 + x] = static_cast<float>(value);
+		}
+	return gray;
+}
+
 static Gray view(double left, double top, float gain = 1, double person = -100, unsigned seed = 1)
 {
 	std::mt19937 random(seed);
@@ -48,7 +68,15 @@ int main()
 		CHECK(walking.measured && std::abs(walking.x * 160 + 3) < 0.2);
 	}
 
-	CHECK(measureShift(still, view(900, 400, 1, -100, 5), {}).cut);
+	std::mt19937 random(9);
+	std::uniform_real_distribution<double> across(-45, 45), down(-20, 20);
+	for (unsigned number = 1; number <= 120; number++) {
+		const double x = across(random), y = down(random);
+		const Gray here = room(number, 0, 0);
+		const Shift moved = measureShift(here, room(number, x, y), {});
+		CHECK(!moved.cut && (!moved.measured || std::abs(moved.x * 160 + x) < 0.5));
+		CHECK(measureShift(here, room(number + 1000, 0, 0), {}).cut);
+	}
 	CHECK(!measureShift(Gray{160, 90, std::vector<float>(160 * 90, 4)}, Gray{160, 90, std::vector<float>(160 * 90, 4)}, {})
 		       .measured);
 	std::puts("shift ok");

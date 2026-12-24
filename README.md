@@ -1,5 +1,70 @@
 # Camera Tracker for OBS
 
-Follows a person with an Arduino pan and tilt camera, from inside OBS. The controls sit between Preview and Program.
+Follows a person with your Arduino pan and tilt camera, from inside OBS. Boxes on the Preview show who it sees, and the controls sit between Preview and Program.
 
-Work in progress. Install steps will be here once it is ready to use.
+Needs Windows 10 or 11 and OBS 30.2 or newer. Works with the Arduino sketch you already use, nothing to flash.
+
+## Install
+
+1. Close the old test app. Only one program can use the Arduino port at a time.
+2. Close OBS and run `CameraTracker-1.0.0-setup.exe`. Windows may say the publisher is unknown because the installer is not signed: click **More info**, then **Run anyway**.
+3. Open OBS and turn on **Studio Mode**.
+
+To try it without touching your normal OBS, unpack a portable OBS into its own folder, unpack `CameraTracker-1.0.0-portable.zip` over it, and create an empty file named `portable_mode.txt` next to its `bin` folder.
+
+## First use
+
+1. Click the gear and pick your camera (the ATEM Mini source) and the Arduino port. If the test app was used on this PC, its port, reverse, speed and free movement settings are already filled in.
+2. Hold an arrow. If the camera goes the wrong way, tick **Reverse** for that direction.
+3. Click **Calibrate** with the lens zoom you normally use. The camera moves by itself for about 10 seconds, so not while live.
+4. Put the camera in Preview and click **Start tracking**. The first start takes a few seconds.
+
+## Controls
+
+| Control | What it does |
+| --- | --- |
+| **Start tracking** | Follows the locked person, or whoever is most prominent |
+| **Stop** | Stops tracking and the camera, and forgets the locked person |
+| **Lock a person** | Click someone in Preview. The camera follows only them, and finds them again by their face |
+| Arrows | Move the camera while held. Pressing one pauses tracking, Start continues with the same person |
+| **Speed** | Speed of the arrows |
+
+All of these can also be set as hotkeys in OBS under **Settings, Hotkeys**, names starting with "Camera:".
+
+Green is the person being followed, amber is someone you can click, grey is everyone else. The boxes are only drawn on your Preview, never on the stream, the recording, the virtual camera or a projector.
+
+## Good to know
+
+- After changing the lens zoom a lot, the first moves can be too long or too short. It learns the new zoom within a few moves. **Calibrate** does the same at once.
+- If a locked person was only ever seen from behind and then leaves the picture, there is no face to recognise. The camera holds still and asks you to lock them again.
+- If the ATEM switches to another input, the camera holds still.
+- On OBS 30.2 to 31.0 the boxes only line up while the Preview is set to **Scale to Window**.
+- The boxes are switched off on OBS 34 and newer until the plugin has been checked there. Everything else keeps working.
+
+## When something is wrong
+
+| It says | Do this |
+| --- | --- |
+| Arduino not connected | Check the USB cable, and close the test app if it is open. It reconnects by itself |
+| Choose the camera in settings | Click the gear and pick the ATEM Mini source |
+| No picture from the camera | Check that the source shows a picture in OBS |
+| Pan (or Tilt) goes the wrong way | Tick or untick **Reverse**, or run **Calibrate** |
+| Calibration needs a brighter or busier picture | Point the camera at something with more detail than a plain wall |
+| The picture did not move | The commands do not reach the motors: check the port, the RS485 cable and the motor power |
+| Tracking could not start | Send the log: **Help, Log Files, View Current Log**, lines with `[camera-tracker]` |
+
+The settings window shows whether the graphics card or the processor does the detection, and how long one picture takes. If the graphics card gives wrong results or fails, the plugin switches to the processor and says so in the log.
+
+To remove it, uninstall **Camera Tracker for OBS** in Windows Settings.
+
+## For developers
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build
+```
+
+This builds and tests on Windows and macOS. The GitHub workflow builds the installer, then runs the plugin inside real OBS with an emulated Arduino on a virtual serial cable. Run it by hand with **every_obs** to cover each supported OBS version.
+
+People are found with DEIM Wholebody28, faces with YuNet and recognised with SFace. Everything runs on this PC, no picture leaves it. See [NOTICES.txt](NOTICES.txt) for their authors and licences. The plugin itself is GPL 2 or later, like OBS.

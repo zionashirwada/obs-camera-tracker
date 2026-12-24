@@ -158,11 +158,6 @@ Shift measureShift(const Gray &before, const Gray &after, const std::vector<Box>
 			}
 		}
 
-	Shift result;
-	result.cut = alike < 0.77f;
-	if (result.cut)
-		return result;
-
 	const std::vector<uint8_t> mask = covered(before, people);
 	std::vector<Step> found;
 	for (int top = 2; top + patch < before.height - 1; top += patch / 2)
@@ -192,10 +187,12 @@ Shift measureShift(const Gray &before, const Gray &after, const std::vector<Box>
 			centre = {sum.x / agree, sum.y / agree};
 		}
 	}
+	Shift result;
 	result.measured = most >= 6 && most * 3 >= found.size();
 	if (result.measured) {
 		result.x = centre.x / before.width;
 		result.y = centre.y / before.height;
 	}
+	result.cut = alike < 0.77f && !result.measured;
 	return result;
 }

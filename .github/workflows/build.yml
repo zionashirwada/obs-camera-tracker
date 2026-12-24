@@ -33,11 +33,6 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo || exit /b 1
           cmake --build build || exit /b 1
           cmake --install build --prefix dist || exit /b 1
-      - name: Test
-        shell: cmd
-        run: |
-          set PATH=%CD%\build\_deps\qt-src\bin;%PATH%
-          ctest --test-dir build -j2 --verbose --timeout 240
       - name: Package
         shell: pwsh
         run: |
@@ -62,9 +57,15 @@ jobs:
           name: symbols
           path: symbols
           retention-days: 1
+      - name: Test
+        shell: cmd
+        run: |
+          set PATH=%CD%\build\_deps\qt-src\bin;%PATH%
+          ctest --test-dir build -j2 --verbose --timeout 240
 
   obs:
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: windows-2022
     timeout-minutes: 25
     strategy:
