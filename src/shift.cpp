@@ -147,7 +147,7 @@ Shift measureShift(const Gray &before, const Gray &after, const std::vector<Box>
 		}
 
 	Shift result;
-	result.cut = alike < 0.55f;
+	result.cut = alike < 0.75f;
 	if (result.cut)
 		return result;
 

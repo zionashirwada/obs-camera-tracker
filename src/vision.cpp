@@ -24,6 +24,10 @@ namespace {
 constexpr int detectorSize = 640;
 constexpr int faceSize = 160;
 constexpr int identitySize = 112;
+constexpr float clearFace = 0.8f;
+constexpr float mostTilt = 0.4f;
+constexpr float mostTurn = 0.6f;
+constexpr float leastStrength = 9;
 constexpr int bodyLabel = 0;
 constexpr int headLabel = 7;
 constexpr int faceLabel = 16;
@@ -170,9 +174,9 @@ Vision::Vision(const std::string &name, Device device)
 		useGraphicsCard(detector, device == Device::SoftwareCard);
 	models->detector = std::make_unique<Model>(models->env, folder / "people.onnx", detector);
 
-	const Ort::SessionOptions small = options(2);
-	models->face = std::make_unique<Model>(models->env, folder / "face.onnx", small);
-	models->identity = std::make_unique<Model>(models->env, folder / "identity.onnx", small);
+	const Ort::SessionOptions processor = options(2);
+	models->face = std::make_unique<Model>(models->env, folder / "face.onnx", processor);
+	models->identity = std::make_unique<Model>(models->env, folder / "identity.onnx", processor);
 }
 
 Vision::~Vision() = default;
@@ -222,7 +226,7 @@ std::vector<Person> Vision::people(const Frame &frame)
 	return people;
 }
 
-std::optional<FaceReading> Vision::read(const Frame &frame, const Box &head)
+std::optional<Identity> Vision::identity(const Frame &frame, const Box &head)
 {
 	const double size = 1.3 * std::max(head.width() * frame.width, head.height() * frame.height);
 	const double scale = size / faceSize;
@@ -231,7 +235,7 @@ std::optional<FaceReading> Vision::read(const Frame &frame, const Box &head)
 	std::vector<float> crop = warp(frame, {scale, 0, left, 0, scale, top}, faceSize, faceSize, false);
 	const auto found = models->face->run(crop, faceSize, faceSize);
 
-	float highest = 0.6f;
+	float highest = clearFace;
 	std::array<float, 10> landmarks{};
 	for (int level = 0; level < 3; level++) {
 		const int stride = 8 << level;
@@ -251,7 +255,7 @@ std::optional<FaceReading> Vision::read(const Frame &frame, const Box &head)
 			}
 		}
 	}
-	if (highest <= 0.6f)
+	if (highest <= clearFace)
 		return {};
 
 	const float eyesX = landmarks[2] - landmarks[0], eyesY = landmarks[3] - landmarks[1];
@@ -259,16 +263,19 @@ std::optional<FaceReading> Vision::read(const Frame &frame, const Box &head)
 	const float drop = std::hypot((landmarks[6] + landmarks[8] - landmarks[0] - landmarks[2]) / 2,
 				      (landmarks[7] + landmarks[9] - landmarks[1] - landmarks[3]) / 2);
 	const float nose = ((landmarks[4] - landmarks[0]) * eyesX + (landmarks[5] - landmarks[1]) * eyesY) / (eyes * eyes);
-	if (!(eyes > 0) || !(drop > 0))
+	const float turn = std::max(std::abs(nose - 0.5f) * 2, 1 - eyes / drop);
+	if (!(std::abs(std::atan2(eyesY, eyesX)) < mostTilt) || !(turn < mostTurn))
 		return {};
 
 	std::vector<float> aligned =
 		warp(frame, align(identityLandmarks, landmarks), identitySize, identitySize, true);
 	const auto result = models->identity->run(aligned, identitySize, identitySize);
-	FaceReading reading{{}, highest, std::atan2(eyesY, eyesX), std::max(std::abs(nose - 0.5f) * 2, 1 - eyes / drop), 0};
-	std::copy_n(result[0].GetTensorData<float>(), reading.identity.size(), reading.identity.begin());
-	reading.strength = std::sqrt(similarity(reading.identity, reading.identity));
-	for (float &value : reading.identity)
-		value /= reading.strength;
-	return reading;
+	Identity identity;
+	std::copy_n(result[0].GetTensorData<float>(), identity.size(), identity.begin());
+	const float strength = std::sqrt(similarity(identity, identity));
+	if (strength < leastStrength)
+		return {};
+	for (float &value : identity)
+		value /= strength;
+	return identity;
 }

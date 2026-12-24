@@ -17,14 +17,6 @@ struct Person {
 
 using Identity = std::array<float, 128>;
 
-struct FaceReading {
-	Identity identity;
-	float score;
-	float roll;
-	float turn;
-	float strength;
-};
-
 float similarity(const Identity &a, const Identity &b);
 
 enum class Device { GraphicsCard, SoftwareCard, Processor };
@@ -35,7 +27,7 @@ public:
 	~Vision();
 
 	std::vector<Person> people(const Frame &frame);
-	std::optional<FaceReading> read(const Frame &frame, const Box &head);
+	std::optional<Identity> identity(const Frame &frame, const Box &head);
 
 private:
 	struct Models;
