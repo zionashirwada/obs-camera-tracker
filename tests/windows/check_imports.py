@@ -14,7 +14,7 @@ for library in pefile.PE(str(plugin)).DIRECTORY_ENTRY_IMPORT:
     if not found:
         missing.append(f"{name} is not there")
         continue
-    exported = {entry.name for entry in pefile.PE(str(found)).DIRECTORY_ENTRY_EXPORT.symbols}
+    exported = {entry.name for entry in pefile.PE(str(found), max_symbol_exports=1 << 20).DIRECTORY_ENTRY_EXPORT.symbols}
     missing += [f"{name} has no {entry.name.decode()}" for entry in library.imports if entry.name and entry.name not in exported]
     print(f"{name}: {len(library.imports)} imports from {found}")
 print("\n".join(missing) or "every import is there")

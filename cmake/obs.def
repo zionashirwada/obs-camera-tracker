@@ -2,7 +2,6 @@ LIBRARY obs.dll
 EXPORTS
 	bfree
 	blog
-	free
 	obs_data_array_release
 	obs_data_create
 	obs_data_create_from_json_file
