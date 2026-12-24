@@ -5,6 +5,8 @@
 #include <devguid.h>
 #include <setupapi.h>
 
+#include <algorithm>
+
 bool Serial::open(const std::string &device, int baud)
 {
 	close();
@@ -89,5 +91,19 @@ std::vector<Port> Serial::list()
 		ports.push_back({name, label[0] ? label : name});
 	}
 	SetupDiDestroyDeviceInfoList(devices);
+
+	HKEY active;
+	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "HARDWARE\\DEVICEMAP\\SERIALCOMM", 0, KEY_READ, &active) != ERROR_SUCCESS)
+		return ports;
+	for (DWORD i = 0;; i++) {
+		char device[256], name[64]{};
+		DWORD deviceSize = sizeof(device), nameSize = sizeof(name) - 1;
+		if (RegEnumValueA(active, i, device, &deviceSize, nullptr, nullptr, reinterpret_cast<BYTE *>(name),
+				  &nameSize) != ERROR_SUCCESS)
+			break;
+		if (std::none_of(ports.begin(), ports.end(), [&](const Port &port) { return port.device == name; }))
+			ports.push_back({name, name});
+	}
+	RegCloseKey(active);
 	return ports;
 }

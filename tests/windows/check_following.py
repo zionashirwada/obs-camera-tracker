@@ -205,6 +205,8 @@ try:
     time.sleep(0.6)
     assert arduino.sketch.moving(time.perf_counter()), "the arrow does not move the camera"
     arduino.moved = lambda pan, tilt: None
+    time.sleep(0.5)
+    hands.close()
     obs.quit()
     let_go()
     assert arduino.heard[-1][1] == "S", "the camera was not stopped when OBS closed"

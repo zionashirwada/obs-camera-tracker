@@ -99,6 +99,18 @@ jobs:
           if ($run.ExitCode) { exit $run.ExitCode }
           Copy-Item symbols\camera-tracker.pdb C:\ProgramData\obs-studio\plugins\camera-tracker\bin\64bit
           Get-ChildItem -Recurse C:\ProgramData\obs-studio\plugins | Select-Object FullName, Length | Format-Table -AutoSize
+      - name: Give the oldest OBS the oldest C++ runtime it accepts
+        if: matrix.obs == '30.2.3'
+        shell: pwsh
+        run: |
+          pip download --quiet --no-deps --only-binary=:all: --platform win_amd64 --python-version 312 --dest runtime msvc-runtime==14.40.33807
+          $file = Get-ChildItem runtime\*.whl
+          if ((Get-FileHash $file).Hash -ne "FD0F00DD1B9082A3263F0EFABC7167003954B06F8A61A5ECC3B1D75BEFED630D") { throw "wrong runtime file" }
+          7z e -y -r -oobs\bin\64bit $file *.dll > $null
+          foreach ($library in "msvcp140", "msvcp140_1", "vcruntime140", "vcruntime140_1") {
+            $signature = Get-AuthenticodeSignature "obs\bin\64bit\$library.dll"
+            if ($signature.Status -ne "Valid") { throw "$library is not signed by Microsoft: $($signature.Status)" }
+          }
       - name: Check that this OBS has everything the plugin needs
         shell: pwsh
         run: |

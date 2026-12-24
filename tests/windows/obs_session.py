@@ -108,7 +108,7 @@ class Obs:
         (CONFIG / "user.ini").write_text(ini)
         (profile / "basic.ini").write_text(
             "[General]\nName=Untitled\n[Video]\nBaseCX=1920\nBaseCY=1080\nOutputCX=1280\nOutputCY=720\n"
-            f"FPSCommon={self.rate}\n"
+            f"FPSType=1\nFPSInt={self.rate}\n"
         )
         (CONFIG / "basic/scenes/Untitled.json").write_text(
             json.dumps(
@@ -151,9 +151,18 @@ class Obs:
                 time.sleep(0.5)
         time.sleep(3)
         self.window = next(handle for handle, title in self.windows() if title.startswith("OBS "))
+        print("C++ runtime", self.runtime())
         win32gui.ShowWindow(self.window, win32con.SW_RESTORE)
         self.resize(1900, 1040)
         time.sleep(1)
+
+    def runtime(self):
+        rights = win32con.PROCESS_QUERY_INFORMATION | win32con.PROCESS_VM_READ
+        process = win32api.OpenProcess(rights, False, self.process.pid)
+        loaded = [win32process.GetModuleFileNameEx(process, module) for module in win32process.EnumProcessModules(process)]
+        path = next(path for path in loaded if path.lower().endswith("msvcp140.dll"))
+        version = win32api.GetFileVersionInfo(path, "\\")
+        return f"{path} {version['FileVersionMS'] >> 16}.{version['FileVersionMS'] & 0xFFFF}.{version['FileVersionLS'] >> 16}"
 
     def resize(self, width, height):
         win32gui.SetWindowPos(self.window, win32con.HWND_TOPMOST, 0, 0, width, height, 0)
