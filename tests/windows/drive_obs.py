@@ -15,6 +15,9 @@ def session(*options):
     assert bool(obs.lines(r"\[camera-tracker\] version")) == with_plugin
     if with_plugin:
         obs.picture("1-studio-mode")
+        obs.resize(1280, 720)
+        obs.picture("1-small-window")
+        obs.resize(1900, 1040)
     obs.request("SetStudioModeEnabled", studioModeEnabled=False)
     time.sleep(1)
     if with_plugin:

@@ -61,6 +61,7 @@ It has been tested on a simulated Nano, not yet on a real one. Keep a copy of yo
 | Pan (or Tilt) goes the wrong way | Tick or untick **Reverse**, or run **Calibrate** |
 | Calibration needs a brighter or busier picture | Point the camera at something with more detail than a plain wall |
 | The picture did not move | The commands do not reach the motors: check the port, the RS485 cable and the motor power |
+| This PC is too slow for tracking | It needs a graphics card with DirectX 12 or a faster processor. Close other heavy programs and press **Start tracking** again |
 | Tracking could not start | Send the log: **Help, Log Files, View Current Log**, lines with `[camera-tracker]` |
 
 The settings window shows whether the graphics card or the processor does the detection, and how long one picture takes. If the graphics card fails, gives wrong results or is slower, the plugin switches to the processor and says so in the log.

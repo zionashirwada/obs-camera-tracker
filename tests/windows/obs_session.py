@@ -33,7 +33,7 @@ def picture(name, file):
 
 
 def film(name, file):
-    settings = {"is_local_file": True, "local_file": str(PICTURES / file).replace("\\", "/"), "looping": True}
+    settings = {"is_local_file": True, "local_file": str(PICTURES / file).replace("\\", "/"), "looping": True, "restart_on_activate": False}
     return source("ffmpeg_source", name, settings)
 
 
@@ -91,6 +91,7 @@ class Obs:
         self.process = None
         self.remote = None
         self.window = None
+        self.rate = 30
 
     def configure(self, sources, scenes, camera="", plugin_settings=None, **collection):
         shutil.rmtree(CONFIG, ignore_errors=True)
@@ -106,7 +107,8 @@ class Obs:
         (CONFIG / "global.ini").write_text(ini)
         (CONFIG / "user.ini").write_text(ini)
         (profile / "basic.ini").write_text(
-            "[General]\nName=Untitled\n[Video]\nBaseCX=1920\nBaseCY=1080\nOutputCX=1280\nOutputCY=720\nFPSCommon=30\n"
+            "[General]\nName=Untitled\n[Video]\nBaseCX=1920\nBaseCY=1080\nOutputCX=1280\nOutputCY=720\n"
+            f"FPSCommon={self.rate}\n"
         )
         (CONFIG / "basic/scenes/Untitled.json").write_text(
             json.dumps(
@@ -150,8 +152,12 @@ class Obs:
         time.sleep(3)
         self.window = next(handle for handle, title in self.windows() if title.startswith("OBS "))
         win32gui.ShowWindow(self.window, win32con.SW_RESTORE)
-        win32gui.SetWindowPos(self.window, win32con.HWND_TOPMOST, 0, 0, 1900, 1040, 0)
-        time.sleep(2)
+        self.resize(1900, 1040)
+        time.sleep(1)
+
+    def resize(self, width, height):
+        win32gui.SetWindowPos(self.window, win32con.HWND_TOPMOST, 0, 0, width, height, 0)
+        time.sleep(1)
 
     def windows(self):
         found = []

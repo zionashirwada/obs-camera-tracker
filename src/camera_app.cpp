@@ -8,9 +8,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 
 namespace {
+
+constexpr double slowest = 1.5;
 
 struct Release {
 	void operator()(obs_data_t *data) const { obs_data_release(data); }
@@ -155,13 +158,16 @@ void CameraApp::load()
 {
 	const Text path(obs_module_config_path("settings.json"));
 	const Data saved(path ? obs_data_create_from_json_file_safe(path.get(), "bak") : nullptr);
+	const bool imported = !saved && importTestApp(current);
 	if (saved) {
 		eachField(current, Reader{saved.get()});
 		readLens(lens, saved.get());
-	} else if (importTestApp(current)) {
-		blog(LOG_INFO, "[camera-tracker] took port, reverse, speed and free movement from the test app");
 	}
 	clampFields(current);
+	if (imported) {
+		blog(LOG_INFO, "[camera-tracker] took port, reverse, speed and free movement from the test app");
+		save();
+	}
 }
 
 void CameraApp::save() const
@@ -402,12 +408,14 @@ void CameraApp::watch()
 		if (!eye.take(frame, 0.2))
 			continue;
 		const double started = now();
-		lastPicture = started;
+		waitingSince = std::numeric_limits<double>::infinity();
 		if (health != Health::Ready)
 			health = Health::Loading;
 		try {
 			follower.look(frame, eyes, rig.travel());
+			waitingSince = now();
 		} catch (const std::exception &problem) {
+			waitingSince = now();
 			blog(LOG_ERROR, "[camera-tracker] tracking stopped: %s", problem.what());
 			stopTracking();
 			health = Health::Broken;
@@ -466,10 +474,12 @@ Status CameraApp::status() const
 	if (now.active()) {
 		if (camera().empty())
 			return say(Tone::Busy, "Choose the camera in settings");
-		if (health != Health::Loading && ::now() - std::max<double>(lastPicture, awake) > 3)
+		if (health != Health::Loading && ::now() - std::max<double>(waitingSince, awake) > 3)
 			return say(Tone::Bad, "No picture from the camera");
 		if (health != Health::Ready)
 			return say(Tone::Busy, "Getting ready");
+		if (lookTime > slowest)
+			return say(Tone::Bad, "This PC is too slow for tracking");
 	}
 	if (now.calibrating)
 		return say(Tone::Busy, "Calibrating, the camera moves by itself");

@@ -58,7 +58,7 @@ private:
 	Camera eye;
 	Follower follower;
 	std::atomic<Health> health = Health::Idle;
-	std::atomic<double> lastPicture = 0;
+	std::atomic<double> waitingSince = 0;
 	std::atomic<double> awake = 0;
 	std::atomic<double> lookTime = 0;
 	std::atomic<bool> onProcessor = false;

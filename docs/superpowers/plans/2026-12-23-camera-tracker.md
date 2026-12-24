@@ -30,11 +30,11 @@
 Each task ends with its tests passing and a commit.
 
 - [ ] **1. Rig link.** `src/serial.*`, `src/rig.*`. `Rig::drive(Motion)`, `Rig::stop()`, `Rig::status()`. Tests drive a pseudo terminal with an emulated sketch and assert the exact bytes, a resend inside 100 ms, `S` on stop and on close, and reconnect.
-- [ ] **2. Panel.** `src/panel.*`, `src/app.*`, `src/plugin.cpp`. Placement in the strip, pad, speed, status, settings, hotkeys, import of the test app's `config.json`.
-- [ ] **3. Windows build.** Installer, then a CI job that starts real OBS (33.0.3 and 30.2.3) in Studio Mode with the plugin and saves a screenshot.
-- [ ] **4. Vision and tracker.** `src/vision.*`, `src/tracker.*`. `Vision::people(Frame)`, `Tracker::update(...)`, lock, re-find. Tests on synthetic motion and on real stage footage.
-- [ ] **5. Capture and overlay.** `src/capture.*`, `src/overlay.*`. Geometry tested against crop, flip, rotation, groups, nested scenes and preview zoom.
+- [ ] **2. Panel.** `src/panel.*`, `src/settings_dialog.*`, `src/camera_app.*`, `src/plugin.cpp`. Placement in the strip, pad, speed, status, settings, hotkeys, import of the test app's `config.json`.
+- [ ] **3. Windows build.** Installer, then a CI job that starts real OBS (30.2.3, 31.1.2, 32.2.2 and 33.0.3) in Studio Mode with the plugin and saves a screenshot.
+- [ ] **4. Vision and tracker.** `src/vision.*`, `src/sight.*`, `src/shift.*`, `src/tracker.*`, `src/follower.*`. `Vision::people(Frame)`, `Tracker::update(...)`, lock, re-find. Tests on synthetic motion and on real stage footage.
+- [ ] **5. Capture and overlay.** `src/camera.*`, `src/preview.*`. Geometry tested against crop, flip, rotation, groups, nested scenes and preview zoom.
 - [ ] **6. Steering.** `src/steering.*`. Closed loop against a simulated rig with the sketch's real speed table and 100 to 400 ms delay: settles inside the deadzone, no hunting, survives a wrong gain and a lens zoom.
 - [ ] **7. Windows end to end.** Real OBS, a virtual COM port, the emulated sketch and a moving picture.
-- [ ] **8. Smooth sketch.** `firmware/smooth_ptz/smooth_ptz.ino`, both axes at once with ramps and limits, old commands still accepted. Tested in an AVR simulator.
+- [ ] **8. Smooth sketch.** `firmware/smooth_ptz/smooth_ptz.ino`, both axes at once with ramps, old commands still accepted. No position limits, because the rig has no end switches to measure from. Compiled for the Nano and tested on a simulated one.
 - [ ] **9. Hand over.** README with install and first-use steps, installer delivered.

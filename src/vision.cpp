@@ -3,6 +3,7 @@
 #define ORT_API_MANUAL_INIT
 #include <onnxruntime_cxx_api.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <numeric>
@@ -38,11 +39,6 @@ constexpr std::array<float, 10> identityLandmarks = {38.2946f, 51.6963f, 73.5318
 using ApiBase = const OrtApiBase *(ORT_API_CALL *)();
 
 #ifdef _WIN32
-void letObsGoFirst(bool on)
-{
-	SetThreadPriority(GetCurrentThread(), on ? THREAD_PRIORITY_BELOW_NORMAL : THREAD_PRIORITY_NORMAL);
-}
-
 void loadRuntime(const std::filesystem::path &folder)
 {
 	const DWORD search = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS;
@@ -87,8 +83,6 @@ void useGraphicsCard(Ort::SessionOptions &options, bool software)
 	Ort::ThrowOnError(dml->SessionOptionsAppendExecutionProvider_DML1(options, dmlDevice.Get(), queue.Get()));
 }
 #else
-void letObsGoFirst(bool) {}
-
 void loadRuntime(const std::filesystem::path &folder)
 {
 	const auto name = folder / (std::filesystem::exists(folder / "libonnxruntime.dylib") ? "libonnxruntime.dylib"
@@ -105,26 +99,6 @@ void useGraphicsCard(Ort::SessionOptions &, bool)
 	throw std::runtime_error("no graphics card support on this system");
 }
 #endif
-
-struct Background {
-	Background() { letObsGoFirst(true); }
-	~Background() { letObsGoFirst(false); }
-};
-
-OrtCustomThreadHandle startHelper(void *, OrtThreadWorkerFn work, void *task)
-{
-	return reinterpret_cast<OrtCustomThreadHandle>(new std::thread([work, task] {
-		const Background background;
-		work(task);
-	}));
-}
-
-void joinHelper(OrtCustomThreadHandle helper)
-{
-	const std::unique_ptr<std::thread> thread(
-		reinterpret_cast<std::thread *>(const_cast<OrtCustomHandleType *>(helper)));
-	thread->join();
-}
 
 struct Model {
 	Ort::Session session;
@@ -147,18 +121,16 @@ struct Model {
 		const auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
 		const int64_t shape[4] = {1, 3, height, width};
 		auto input = Ort::Value::CreateTensor<float>(memory, pixels.data(), pixels.size(), shape, 4);
-		const Background background;
 		return session.Run(Ort::RunOptions{nullptr}, inputs.data(), &input, 1, outputs.data(), outputs.size());
 	}
 };
 
 Ort::SessionOptions options(int threads)
 {
+	const int half = static_cast<int>(std::thread::hardware_concurrency()) / 2;
 	Ort::SessionOptions result;
-	result.SetIntraOpNumThreads(threads);
+	result.SetIntraOpNumThreads(std::clamp(half, 1, threads));
 	result.SetInterOpNumThreads(1);
-	result.SetCustomCreateThreadFn(startHelper);
-	result.SetCustomJoinThreadFn(joinHelper);
 	result.AddConfigEntry("session.intra_op.allow_spinning", "0");
 	return result;
 }

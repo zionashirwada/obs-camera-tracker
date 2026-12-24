@@ -70,6 +70,7 @@ layouts = {
 }
 
 obs = Obs(*sys.argv[1:4])
+obs.rate = 10
 port = sys.argv[4]
 Arduino(sys.argv[5]).start()
 problems = []

@@ -1,3 +1,6 @@
+import json
+import os
+import pathlib
 import re
 import sys
 import time
@@ -10,13 +13,15 @@ import win32gui
 from pywinauto import Application
 
 from arduino import Arduino
-from obs_session import AMBER, GREEN, Obs, Remote, click, extent, hold, move, picture, scene
+from obs_session import AMBER, CONFIG, GREEN, Obs, Remote, click, extent, hold, move, picture, scene
 
 HEAD = (1269, 626)
 START = (1000, 320)
 WIDTHS_PER_STEP, HEIGHTS_PER_STEP = 0.002, 0.0036
+TEST_APP = pathlib.Path(os.environ["APPDATA"]) / "NextSystems/CameraTracker/config.json"
 
 obs = Obs(*sys.argv[1:4])
+obs.rate = 10
 plugin_port, arduino_port = sys.argv[4:6]
 photo = picture("Photo", "stage.jpg")
 camera = scene("Camera", (photo, {"pos": {"x": -float(START[0]), "y": -float(START[1])}}))
@@ -81,7 +86,10 @@ def check_projector(kind):
 
 
 try:
-    obs.configure([photo], [stage, camera, slides], camera["uuid"], {"port": plugin_port})
+    obs.configure([photo], [stage, camera, slides], camera["uuid"])
+    TEST_APP.parent.mkdir(parents=True, exist_ok=True)
+    TEST_APP.write_text(json.dumps({"cam_index": 0, "com_port": plugin_port, "deadzone": 14, "track_speed": 7,
+                                    "invert_pan": False, "invert_tilt": False, "auto_pan": True, "auto_tilt": True}, indent=2))
     obs.start()
     hands = Remote()
     arduino = Arduino(arduino_port, turn)
@@ -105,12 +113,15 @@ try:
     assert abs(pan) < 30 and abs(tilt) < 30, "the arrows do not cancel out"
 
     alone = obs.frame_rate()
+    print(f"OBS draws {alone:.1f} pictures per second without tracking")
     since = obs.mark()
     click(*buttons["Start tracking"])
     obs.wait_for("Following", 90, since)
     settled(4, 90)
     obs.picture("following")
-    print(f"OBS draws {alone:.1f} pictures per second without tracking and {obs.frame_rate():.1f} with it")
+    tracked = obs.frame_rate()
+    print(f"OBS draws {tracked:.1f} pictures per second with tracking")
+    assert tracked > alone * 0.85, "tracking slows OBS down"
     pixels, area = obs.screen(), obs.preview()
     assert extent(pixels, GREEN, area), "no green box in Preview"
 
@@ -125,7 +136,7 @@ try:
     count = 0
     with av.open(video) as film:
         for count, frame in enumerate(film.decode(video=0), 1):
-            if count % 20 == 1:
+            if count % 5 == 1:
                 without_boxes(frame.to_ndarray(format="rgb24").astype(int), (0, 0, frame.width, frame.height), "the recording")
     print(video, count, "frames")
     assert count > 20
@@ -170,6 +181,9 @@ try:
     leaks = obs.quit()
     assert arduino.since(time.perf_counter() - 1).strip("S") == "", "the camera was not stopped when OBS closed"
     assert not arduino.problem, arduino.problem
+    saved = json.loads((CONFIG / "plugin_config/camera-tracker/settings.json").read_text())
+    print("saved settings", saved)
+    assert (saved["port"], saved["free_movement"], saved["top_speed"]) == (plugin_port, 14, 7), "the test app's settings are gone"
     print("passed")
 except Exception:
     traceback.print_exc()
