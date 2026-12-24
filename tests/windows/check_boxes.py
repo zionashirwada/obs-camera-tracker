@@ -77,11 +77,14 @@ def session(name, wanted, zoom=None, **environment):
     collection = {"scaling_enabled": True, "scaling_level": zoom, "scaling_off_x": 0.0, "scaling_off_y": 0.0} if zoom else {}
     scenes = [layouts[key][0] for key in layouts] + [scene("Slides")]
     obs.configure([camera, bunch], scenes, camera["uuid"], {"port": port}, **collection)
-    obs.start(**environment)
-    obs.wait_for("Ready", 20)
-    for number, key in enumerate(wanted):
-        check(f"{name}-{key}".lower().replace(" ", "-"), key, zoom, "left" if number % 2 else "right")
-    return obs.quit()
+    try:
+        obs.start(**environment)
+        obs.wait_for("Ready", 20)
+        for number, key in enumerate(wanted):
+            check(f"{name}-{key}".lower().replace(" ", "-"), key, zoom, "left" if number % 2 else "right")
+        obs.quit()
+    finally:
+        obs.keep_evidence(name)
 
 
 def check(name, key, zoom, side):
@@ -143,6 +146,4 @@ except Exception:
     traceback.print_exc()
     print("\n".join(problems))
     sys.exit(1)
-finally:
-    obs.keep_evidence("boxes")
 sys.exit(bool(problems))

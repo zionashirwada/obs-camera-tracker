@@ -17,12 +17,11 @@ public:
 	std::vector<Person> people(const Frame &frame);
 	std::optional<Identity> identity(const Frame &frame, const Box &head) { return vision->identity(frame, head); }
 	Device device() const { return used; }
-	bool checked() const { return !judge; }
 
 private:
 	void open();
 	void useProcessor(const std::string &reason);
-	void check(const Frame &frame, const std::vector<Person> &found);
+	void check(const Frame &frame, const std::vector<Person> &found, double took);
 
 	std::string folder;
 	Log log;
@@ -30,4 +29,5 @@ private:
 	std::unique_ptr<Vision> vision;
 	std::unique_ptr<Vision> judge;
 	double nextCheck = 0;
+	bool agreed = false;
 };

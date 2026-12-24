@@ -2,7 +2,7 @@
 
 Follows a person with your Arduino pan and tilt camera, from inside OBS. Boxes on the Preview show who it sees, and the controls sit between Preview and Program.
 
-Needs Windows 10 or 11 and OBS 30.2 or newer. Works with the Arduino sketch you already use, nothing to flash.
+Needs Windows 10 or 11 and OBS 30.2 or newer. Works with the Arduino sketch you already use.
 
 ## Install
 
@@ -41,6 +41,16 @@ Green is the person being followed, amber is someone you can click, grey is ever
 - On OBS 30.2 to 31.0 the boxes only line up while the Preview is set to **Scale to Window**.
 - The boxes are switched off on OBS 34 and newer until the plugin has been checked there. Everything else keeps working.
 
+## Smoother movement (optional)
+
+Your current sketch moves one direction at a time, in nine speeds. [smooth_ptz.ino](firmware/smooth_ptz/smooth_ptz.ino) moves pan and tilt together at any speed and starts and stops gently. The wiring stays the same (Arduino Nano, CNC shield, RS485 on D12), the joystick keeps working, and so does the test app.
+
+It has been tested on a simulated Nano, not yet on a real one. Keep a copy of your current sketch so you can go back.
+
+1. Open it in the Arduino IDE, choose **Arduino Nano**, and upload it.
+2. In the plugin settings, set **Arduino sketch** to **Smooth (pan and tilt together)**. If you go back to the old sketch, set this back to **Original** too, otherwise the camera does not move.
+3. Click **Calibrate** once.
+
 ## When something is wrong
 
 | It says | Do this |
@@ -53,7 +63,7 @@ Green is the person being followed, amber is someone you can click, grey is ever
 | The picture did not move | The commands do not reach the motors: check the port, the RS485 cable and the motor power |
 | Tracking could not start | Send the log: **Help, Log Files, View Current Log**, lines with `[camera-tracker]` |
 
-The settings window shows whether the graphics card or the processor does the detection, and how long one picture takes. If the graphics card gives wrong results or fails, the plugin switches to the processor and says so in the log.
+The settings window shows whether the graphics card or the processor does the detection, and how long one picture takes. If the graphics card fails, gives wrong results or is slower, the plugin switches to the processor and says so in the log.
 
 To remove it, uninstall **Camera Tracker for OBS** in Windows Settings.
 

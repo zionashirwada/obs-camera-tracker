@@ -42,16 +42,21 @@ elseif(APPLE)
 endif()
 
 set(runtime_dir ${CMAKE_BINARY_DIR}/_deps/runtime)
-function(fetch_model name hash url)
-  file(DOWNLOAD ${url} ${runtime_dir}/${name} EXPECTED_HASH SHA256=${hash} SHOW_PROGRESS)
+function(fetch_model path hash url)
+  file(DOWNLOAD ${url} ${path} EXPECTED_HASH SHA256=${hash} SHOW_PROGRESS)
 endfunction()
 set(opencv_zoo https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models)
-fetch_model(people.onnx 8fb5633f433f10728d831158dee19fbcae3b654b231371b59f2e7a405d4642a0
-  https://github.com/PINTO0309/DEIM/releases/download/onnx/deim_hgnetv2_s_wholebody28_ft_1250query.onnx)
-fetch_model(face.onnx ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0
+fetch_model(${runtime_dir}/face.onnx ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0
   ${opencv_zoo}/face_detection_yunet/face_detection_yunet_2026may.onnx)
-fetch_model(identity.onnx 0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79
+fetch_model(${runtime_dir}/identity.onnx 0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79
   ${opencv_zoo}/face_recognition_sface/face_recognition_sface_2021dec.onnx)
+set(original_people_model ${CMAKE_BINARY_DIR}/_deps/models/people.onnx)
+fetch_model(${original_people_model} 8fb5633f433f10728d831158dee19fbcae3b654b231371b59f2e7a405d4642a0
+  https://github.com/PINTO0309/DEIM/releases/download/onnx/deim_hgnetv2_s_wholebody28_ft_1250query.onnx)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+execute_process(
+  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_LIST_DIR}/fix_people_model.py ${original_people_model} ${runtime_dir}/people.onnx
+  COMMAND_ERROR_IS_FATAL ANY)
 
 add_library(onnxruntime INTERFACE)
 if(WIN32)

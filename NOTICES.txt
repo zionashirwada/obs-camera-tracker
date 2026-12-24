@@ -1,9 +1,11 @@
 Camera Tracker for OBS is released under the GNU General Public License, version 2 or later (see LICENSE).
 
-It ships with the following work by other people, unchanged:
+It ships with the following work by other people, unchanged except where noted:
 
 - people.onnx: DEIM-HGNetv2-S trained on Wholebody28, by Katsuya Hyodo (PINTO0309), based on DEIM by Shihua Huang and others.
   https://github.com/PINTO0309/DEIM and https://github.com/PINTO0309/PINTO_model_zoo (465_DEIM-Wholebody28). Apache License 2.0.
+  Changed for this plugin by cmake/fix_people_model.py: one list of 33 numbers is stored as a 33 by 1 table, because DirectML
+  otherwise uses only its first number. The results on the processor are identical to the original.
 - face.onnx: YuNet face detector, by Shiqi Yu and others.
   https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet. MIT License, Copyright (c) 2020 Shiqi Yu.
 - identity.onnx: SFace face recognition, by Yaoyao Zhong, Weihong Deng and others.

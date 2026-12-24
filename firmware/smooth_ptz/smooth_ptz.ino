@@ -11,18 +11,19 @@ const byte LED = 13;
 const bool REVERSE_PAN = false;
 const bool REVERSE_TILT = false;
 
-const unsigned int TICKS_PER_SECOND = 28829;
+const unsigned int CYCLES_PER_TICK = 555;
+const unsigned int TICKS_PER_SECOND = F_CPU / CYCLES_PER_TICK;
 const unsigned int COMMAND_TIMEOUT_MS = 250;
 const int TOP_SPEED = 1250;
 const int SPEED_CHANGE_PER_MS = 8;
 const int JOYSTICK_REST = 65;
-const int JOYSTICK_SLOWEST = 55;
-const int JOYSTICK_FASTEST = 333;
+const long JOYSTICK_SLOWEST_US = 18000;
+const long JOYSTICK_FASTEST_US = 3000;
 const int KEY_SPEEDS[9] = {50, 67, 100, 143, 200, 286, 455, 714, 1250};
 
 struct Motor {
-  volatile unsigned int stride;
-  unsigned int phase;
+  volatile uint16_t stride;
+  uint16_t phase;
   int speed;
   int target;
 };
@@ -34,6 +35,7 @@ volatile byte receivedHead = 0;
 byte receivedTail = 0;
 
 int keySpeed = 167;
+int askedPan = 0, askedTilt = 0;
 byte frame[6];
 byte frameLength = 0;
 unsigned long lastCommand = 0;
@@ -46,13 +48,14 @@ int restPan = 512, restTilt = 512;
 
 ISR(TIMER1_COMPA_vect) {
   PORTD &= ~(_BV(5) | _BV(6));
-  const unsigned int panBefore = pan.phase, tiltBefore = tilt.phase;
+  const uint16_t panBefore = pan.phase, tiltBefore = tilt.phase;
   pan.phase += pan.stride;
   tilt.phase += tilt.stride;
   if (pan.phase < panBefore) PORTD |= _BV(5);
   if (tilt.phase < tiltBefore) PORTD |= _BV(6);
 
   static byte bitsLeft = 0, wait = 0, value = 0;
+  static bool intact = true;
   const bool high = PINB & _BV(4);
   if (!bitsLeft) {
     if (!high) {
@@ -64,9 +67,13 @@ ISR(TIMER1_COMPA_vect) {
     if (--bitsLeft) {
       value = (value >> 1) | (high ? 0x80 : 0);
     } else if (high) {
-      received[receivedHead] = value;
-      receivedHead = (receivedHead + 1) & 31;
+      if (intact) {
+        received[receivedHead] = value;
+        receivedHead = (receivedHead + 1) & 31;
+      }
+      intact = true;
     } else {
+      intact = false;
       bitsLeft = 1;
     }
   }
@@ -88,7 +95,7 @@ void setup() {
   noInterrupts();
   TCCR1A = 0;
   TCCR1B = _BV(WGM12) | _BV(CS10);
-  OCR1A = F_CPU / TICKS_PER_SECOND - 1;
+  OCR1A = CYCLES_PER_TICK - 1;
   TIMSK1 = _BV(OCIE1A);
   interrupts();
 }
@@ -116,9 +123,9 @@ void findJoystick() {
 
 int joystickSpeed(int value, int rest) {
   if (value > rest + JOYSTICK_REST)
-    return map(value, rest + JOYSTICK_REST, 1023, JOYSTICK_SLOWEST, JOYSTICK_FASTEST);
+    return 1000000 / map(value, rest + JOYSTICK_REST, 1023, JOYSTICK_SLOWEST_US, JOYSTICK_FASTEST_US);
   if (value < rest - JOYSTICK_REST)
-    return -map(value, rest - JOYSTICK_REST, 0, JOYSTICK_SLOWEST, JOYSTICK_FASTEST);
+    return -1000000 / map(value, rest - JOYSTICK_REST, 0, JOYSTICK_SLOWEST_US, JOYSTICK_FASTEST_US);
   return 0;
 }
 
@@ -128,13 +135,14 @@ void drive(int panSpeed, int tiltSpeed) {
 }
 
 void command(int panSpeed, int tiltSpeed) {
-  drive(panSpeed, tiltSpeed);
+  askedPan = panSpeed;
+  askedTilt = tiltSpeed;
   lastCommand = millis();
 }
 
 void hear(byte value) {
-  if (value == 0xC1) {
-    frameLength = 1;
+  if (value >= 0xC0) {
+    frameLength = value == 0xC1;
     return;
   }
   if (value >= 0x80) {
@@ -170,7 +178,7 @@ void ramp(Motor &motor, byte directionPin, bool reverse) {
     interrupts();
     digitalWrite(directionPin, (motor.speed > 0) != reverse);
   }
-  const unsigned int stride = (unsigned long)abs(motor.speed) * 65536UL / TICKS_PER_SECOND;
+  const uint16_t stride = (uint32_t)abs(motor.speed) * 65536UL / TICKS_PER_SECOND;
   noInterrupts();
   motor.stride = stride;
   interrupts();
@@ -184,8 +192,6 @@ void loop() {
   while (Serial.available()) hear(Serial.read());
 
   const unsigned long now = millis();
-  if (now - lastCommand > COMMAND_TIMEOUT_MS) drive(0, 0);
-
   if (joystickFound && now - lastJoystick >= 2) {
     lastJoystick = now;
     joystickPan += (analogRead(JOYSTICK_PAN) - joystickPan) * 0.15;
@@ -193,7 +199,12 @@ void loop() {
   }
   const int byHandPan = joystickFound ? joystickSpeed(joystickPan, restPan) : 0;
   const int byHandTilt = joystickFound ? joystickSpeed(joystickTilt, restTilt) : 0;
-  if (byHandPan || byHandTilt) drive(byHandPan, byHandTilt);
+  if (byHandPan || byHandTilt)
+    drive(byHandPan, byHandTilt);
+  else if (now - lastCommand <= COMMAND_TIMEOUT_MS)
+    drive(askedPan, askedTilt);
+  else
+    drive(0, 0);
   digitalWrite(LED, byHandPan || byHandTilt);
 
   if (now != lastRamp) {

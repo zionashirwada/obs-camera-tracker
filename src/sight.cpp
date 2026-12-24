@@ -26,8 +26,9 @@ std::vector<Person> Sight::people(const Frame &frame)
 		open();
 	if (used != Device::Processor) {
 		try {
+			const double started = now();
 			std::vector<Person> found = vision->people(frame);
-			check(frame, found);
+			check(frame, found, now() - started);
 			return found;
 		} catch (const std::exception &problem) {
 			useProcessor(problem.what());
@@ -52,21 +53,29 @@ void Sight::open()
 
 void Sight::useProcessor(const std::string &reason)
 {
-	log("using the processor because the graphics card failed: " + reason);
+	log("using the processor instead of the graphics card: " + reason);
 	used = Device::Processor;
 	vision = judge ? std::move(judge) : std::make_unique<Vision>(folder, Device::Processor);
 }
 
-void Sight::check(const Frame &frame, const std::vector<Person> &found)
+void Sight::check(const Frame &frame, const std::vector<Person> &found, double took)
 {
 	if (!judge || now() < nextCheck)
 		return;
-	nextCheck = now() + 1;
+	const double started = now();
 	const std::vector<Person> expected = judge->people(frame);
+	const double processorTook = now() - started;
+	nextCheck = now() + 1;
+	if (agreed) {
+		if (took > 2 * processorTook)
+			throw std::runtime_error("it is too slow");
+		judge.reset();
+		return;
+	}
 	if (!anyCertain(found) && !anyCertain(expected))
 		return;
 	if (!covers(found, expected) || !covers(expected, found))
-		throw std::runtime_error("it does not find the same people as the processor");
-	judge.reset();
+		throw std::runtime_error("it does not find the same people");
+	agreed = true;
 	log("the graphics card finds the same people as the processor");
 }

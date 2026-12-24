@@ -166,7 +166,7 @@ void Panel::refresh()
 	start->setText(current.tracking ? tr("Tracking") : tr("Start tracking"));
 	lock->setChecked(current.picking || current.locked);
 	lock->setText(current.locked    ? tr("Unlock person")
-		      : current.picking ? tr("Click them in Preview")
+		      : current.picking ? tr("Click a person")
 					: tr("Lock a person"));
 	lock->setEnabled(current.pickable || current.locked);
 	lock->setToolTip(current.pickable ? tr("Pick who to follow by clicking them in Preview")

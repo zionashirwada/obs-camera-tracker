@@ -196,7 +196,7 @@ int main(int argc, char **argv)
 	click(button(panel, "Stop"));
 	CHECK(app.log == "start start stop " && button(panel, "Start tracking"));
 	click(button(panel, "Lock a person"));
-	CHECK(app.now.picking && button(panel, "Click them in Preview"));
+	CHECK(app.now.picking && button(panel, "Click a person"));
 	picture(studio.window, "picking.png");
 	app.now = {"Ready", Tone::Good};
 	app.now.pickable = false;

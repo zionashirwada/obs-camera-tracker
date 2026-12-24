@@ -168,7 +168,8 @@ class Obs:
                 found.append((left, top, right, bottom))
 
         win32gui.EnumChildWindows(self.window, visit, None)
-        return min(found)
+        left, _, right, _ = win32gui.GetWindowRect(self.window)
+        return max((area for area in found if area[0] < (left + right) / 2), key=lambda area: (area[2] - area[0]) * (area[3] - area[1]))
 
     def request(self, kind, **data):
         return self.remote.request(kind, **data)

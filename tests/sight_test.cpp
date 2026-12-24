@@ -28,7 +28,8 @@ int main(int count, char **names)
 {
 	CHECK(count == 3);
 	const Frame pair = load(names[2], false), mirrored = load(names[2], true);
-	const auto log = [](const std::string &text) { std::puts(text.c_str()); };
+	std::string said;
+	const auto log = [&](const std::string &text) { std::puts((said = text).c_str()); };
 	const Box left{0.157f, 0.149f, 0.356f, 0.581f}, right{0.639f, 0.113f, 0.847f, 0.551f};
 
 #ifdef _WIN32
@@ -38,16 +39,17 @@ int main(int count, char **names)
 #endif
 	for (const Device device : devices) {
 		Sight sight(names[1], log, device);
-		sight.people(pair);
-		const double started = now();
 		const std::vector<Person> found = sight.people(pair);
-		std::printf("%s: %.0f ms, %zu people\n", device == Device::Processor ? "processor" : "software card",
-			    (now() - started) * 1000, certain(found));
 		CHECK(sight.device() == device);
-		CHECK(sight.checked());
 		CHECK(certain(found) == 2);
 		CHECK(nearest(found, 0.25f).head.overlap(left) > 0.93f);
 		CHECK(nearest(found, 0.75f).head.overlap(right) > 0.93f);
+
+		const double started = now();
+		sight.people(pair);
+		std::printf("%s: %.0f ms\n", device == Device::Processor ? "processor" : "software card", (now() - started) * 1000);
+		CHECK(sight.device() == Device::Processor);
+		CHECK(device == Device::Processor || said.find("too slow") != std::string::npos);
 
 		const auto one = sight.identity(pair, left), other = sight.identity(pair, right);
 		const std::vector<Person> flipped = sight.people(mirrored);
