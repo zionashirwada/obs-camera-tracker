@@ -1,0 +1,112 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      every_obs:
+        description: Run on every supported OBS version
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: build/_deps
+          key: deps-${{ hashFiles('cmake/dependencies.cmake') }}
+      - name: Build
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo || exit /b 1
+          cmake --build build || exit /b 1
+          cmake --install build --prefix dist || exit /b 1
+      - name: Test
+        shell: cmd
+        run: |
+          set PATH=%CD%\build\_deps\qt-src\bin;%PATH%
+          ctest --test-dir build --output-on-failure
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'VERSION (\d+\.\d+\.\d+) LANG').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" installer\setup.iss
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory portable\obs-plugins\64bit, portable\data\obs-plugins | Out-Null
+          Copy-Item dist\camera-tracker\bin\64bit\camera-tracker.dll portable\obs-plugins\64bit
+          Copy-Item -Recurse dist\camera-tracker\data portable\data\obs-plugins\camera-tracker
+          Compress-Archive portable\* "dist\CameraTracker-$version-portable.zip"
+          New-Item -ItemType Directory symbols | Out-Null
+          Copy-Item build\camera-tracker.pdb symbols
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CameraTracker
+          path: dist/CameraTracker-*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: symbols
+          path: symbols
+
+  obs:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        obs: ${{ fromJSON(inputs.every_obs && '["30.2.3","31.1.2","32.2.2","33.0.3"]' || '["33.0.3"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: CameraTracker
+          path: download
+      - uses: actions/download-artifact@v8
+        with:
+          name: symbols
+          path: symbols
+      - uses: actions/cache@v6
+        with:
+          path: obs
+          key: obs-${{ matrix.obs }}
+      - name: Fetch OBS
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ matrix.obs }}
+        run: |
+          [ -d obs/bin ] && exit 0
+          gh release download "$VERSION" --repo obsproject/obs-studio --pattern "OBS-Studio-$VERSION-Windows.zip" --pattern "OBS-Studio-$VERSION-Windows-x64.zip" --output obs.zip
+          7z x -y -oobs obs.zip > /dev/null
+      - name: Install the plugin
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem download\*setup.exe
+          $run = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($run.ExitCode) { exit $run.ExitCode }
+          Copy-Item symbols\camera-tracker.pdb C:\ProgramData\obs-studio\plugins\camera-tracker\bin\64bit
+          Get-ChildItem -Recurse C:\ProgramData\obs-studio\plugins | Select-Object FullName, Length | Format-Table -AutoSize
+      - name: Run in OBS
+        shell: pwsh
+        run: |
+          pip install --quiet websocket-client pillow pywin32 pyserial
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Continue
+          python tests\windows\drive_obs.py obs ${{ matrix.obs }} results
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ matrix.obs }}
+          path: results

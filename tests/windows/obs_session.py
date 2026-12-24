@@ -1,0 +1,165 @@
+import ctypes
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import time
+import uuid
+
+import websocket
+import win32con
+import win32gui
+import win32process
+from PIL import ImageGrab
+
+ctypes.windll.shcore.SetProcessDpiAwareness(2)
+CONFIG = pathlib.Path(os.environ["APPDATA"]) / "obs-studio"
+
+
+def source(kind, name, settings, **extra):
+    return {"id": kind, "versioned_id": kind, "name": name, "uuid": str(uuid.uuid4()), "settings": settings, **extra}
+
+
+def scene(name, *placed):
+    items = [
+        {
+            "name": child["name"],
+            "source_uuid": child["uuid"],
+            "id": number,
+            "visible": True,
+            "pos": {"x": 0.0, "y": 0.0},
+            "scale": {"x": 1.0, "y": 1.0},
+            **transform,
+        }
+        for number, (child, transform) in enumerate(placed, 1)
+    ]
+    return source("scene", name, {"id_counter": len(items), "custom_size": False, "items": items})
+
+
+class Obs:
+    def __init__(self, folder, version, results):
+        self.folder = pathlib.Path(folder).resolve()
+        self.results = pathlib.Path(results).resolve()
+        self.results.mkdir(parents=True, exist_ok=True)
+        major, minor, patch = (int(part) for part in version.split("."))
+        self.version = major << 24 | minor << 16 | patch
+        self.process = None
+        self.socket = None
+        self.window = None
+
+    def configure(self, sources, scenes, camera="", plugin_settings=None):
+        shutil.rmtree(CONFIG, ignore_errors=True)
+        profile = CONFIG / "basic/profiles/Untitled"
+        profile.mkdir(parents=True)
+        (CONFIG / "basic/scenes").mkdir()
+        (CONFIG / "plugin_config/obs-websocket").mkdir(parents=True)
+        ini = (
+            f"[General]\nFirstRun=true\nLastVersion={self.version}\nEnableAutoUpdates=false\n"
+            "[Basic]\nProfile=Untitled\nProfileDir=Untitled\nSceneCollection=Untitled\nSceneCollectionFile=Untitled\n"
+            "[BasicWindow]\nPreviewProgramMode=true\n"
+        )
+        (CONFIG / "global.ini").write_text(ini)
+        (CONFIG / "user.ini").write_text(ini)
+        (profile / "basic.ini").write_text(
+            "[General]\nName=Untitled\n[Video]\nBaseCX=1920\nBaseCY=1080\nOutputCX=1280\nOutputCY=720\nFPSCommon=30\n"
+        )
+        (CONFIG / "basic/scenes/Untitled.json").write_text(
+            json.dumps(
+                {
+                    "name": "Untitled",
+                    "current_scene": scenes[0]["name"],
+                    "current_program_scene": scenes[-1]["name"],
+                    "scene_order": [{"name": entry["name"]} for entry in scenes],
+                    "sources": sources + scenes,
+                    "modules": {"camera-tracker": {"camera": camera}},
+                }
+            )
+        )
+        (CONFIG / "plugin_config/obs-websocket/config.json").write_text(
+            json.dumps(
+                {"first_load": False, "server_enabled": True, "server_port": 4455, "alerts_enabled": False,
+                 "auth_required": False, "server_password": ""}
+            )
+        )
+        if plugin_settings:
+            folder = CONFIG / "plugin_config/camera-tracker"
+            folder.mkdir(parents=True)
+            (folder / "settings.json").write_text(json.dumps(plugin_settings))
+
+    def start(self):
+        program = self.folder / "bin/64bit/obs64.exe"
+        self.process = subprocess.Popen(
+            [program, "--multi", "--disable-updater", "--disable-missing-files-check", "--studio-mode", "--verbose"],
+            cwd=program.parent,
+        )
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            assert self.process.poll() is None, f"OBS ended early with code {self.process.returncode}"
+            try:
+                self.socket = websocket.create_connection("ws://127.0.0.1:4455", timeout=10)
+                break
+            except OSError:
+                time.sleep(0.5)
+        assert self.socket, "OBS did not open its control port"
+        assert json.loads(self.socket.recv())["op"] == 0
+        self.socket.send(json.dumps({"op": 1, "d": {"rpcVersion": 1, "eventSubscriptions": 0}}))
+        assert json.loads(self.socket.recv())["op"] == 2
+        time.sleep(3)
+        self.window = self.main_window()
+        win32gui.ShowWindow(self.window, win32con.SW_RESTORE)
+        win32gui.SetWindowPos(self.window, win32con.HWND_TOPMOST, 0, 0, 1900, 1040, 0)
+        time.sleep(2)
+
+    def windows(self):
+        found = []
+
+        def visit(handle, _):
+            _, owner = win32process.GetWindowThreadProcessId(handle)
+            if owner == self.process.pid and win32gui.IsWindowVisible(handle):
+                found.append((handle, win32gui.GetWindowText(handle)))
+
+        win32gui.EnumWindows(visit, None)
+        return found
+
+    def main_window(self):
+        print("windows:", self.windows())
+        return next(handle for handle, title in self.windows() if title.startswith("OBS "))
+
+    def request(self, kind, **data):
+        self.socket.send(json.dumps({"op": 6, "d": {"requestType": kind, "requestId": "1", "requestData": data}}))
+        while True:
+            reply = json.loads(self.socket.recv())
+            if reply["op"] == 7:
+                status = reply["d"]["requestStatus"]
+                assert status["result"], f"{kind}: {status}"
+                return reply["d"].get("responseData") or {}
+
+    def hotkey(self, name):
+        self.request("TriggerHotkeyByName", hotkeyName=name)
+
+    def picture(self, name):
+        ImageGrab.grab(all_screens=True).save(self.results / f"{name}.png")
+
+    def log(self):
+        logs = sorted((CONFIG / "logs").glob("*.txt"), key=lambda path: path.stat().st_mtime)
+        return logs[-1].read_text(encoding="utf-8", errors="replace") if logs else ""
+
+    def lines(self, pattern):
+        return [line for line in self.log().splitlines() if re.search(pattern, line)]
+
+    def quit(self):
+        self.socket.close()
+        win32gui.PostMessage(self.window, win32con.WM_CLOSE, 0, 0)
+        return self.process.wait(timeout=60)
+
+    def keep_evidence(self):
+        if self.process and self.process.poll() is None:
+            try:
+                self.picture("last")
+            finally:
+                self.process.kill()
+        for kind in ("logs", "crashes", "plugin_config/camera-tracker", "basic/scenes"):
+            if (CONFIG / kind).exists():
+                shutil.copytree(CONFIG / kind, self.results / kind.replace("/", "_"), dirs_exist_ok=True)
