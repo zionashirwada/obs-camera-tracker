@@ -112,6 +112,7 @@ void readLens(Lens &lens, obs_data_t *data)
 	read("widths_per_step", lens.pan, 0.0001, 0.05);
 	read("heights_per_step", lens.tilt, 0.0001, 0.05);
 	read("picture_delay", lens.delay, 0.04, 0.7);
+	read("learned_at_head_height", lens.head, 0.01, 2);
 }
 
 bool differs(const Lens &a, const Lens &b)
@@ -189,6 +190,7 @@ void CameraApp::save() const
 	obs_data_set_double(data.get(), "widths_per_step", optics.pan);
 	obs_data_set_double(data.get(), "heights_per_step", optics.tilt);
 	obs_data_set_double(data.get(), "picture_delay", optics.delay);
+	obs_data_set_double(data.get(), "learned_at_head_height", optics.head);
 	if (!obs_data_save_json_safe(data.get(), path.get(), "tmp", "bak"))
 		blog(LOG_WARNING, "[camera-tracker] could not save settings to %s", path.get());
 }

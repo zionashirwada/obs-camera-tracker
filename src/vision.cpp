@@ -226,6 +226,10 @@ std::vector<Person> Vision::people(const Frame &frame)
 			person.body = body->box;
 		people.push_back(person);
 	}
+	for (const Scored &body : bodies)
+		if (std::none_of(people.begin(), people.end(),
+				 [&](const Person &p) { return p.body && p.body->overlap(body.box) > 0.7f; }))
+			people.push_back({{}, 0, {}, body.box});
 	return people;
 }
 

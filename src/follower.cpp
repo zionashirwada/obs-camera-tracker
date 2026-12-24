@@ -151,12 +151,13 @@ void Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
 {
 	const Position position = along(travel);
 	Glance glance{frame.time, luma(frame, glanceWidth, glanceHeight), {}};
-	const std::vector<Person> found = eyes.people(frame);
+	std::vector<Person> found = eyes.people(frame);
 	for (const Person &person : found) {
 		glance.crowd.push_back(person.head);
 		if (person.body)
 			glance.crowd.push_back(*person.body);
 	}
+	std::erase_if(found, [](const Person &person) { return person.score == 0; });
 
 	bool choose;
 	{
@@ -202,6 +203,10 @@ void Follower::look(const Frame &frame, const Eyes &eyes, const Travel &travel)
 	const bool visible = target && target->seen == frame.time;
 	if (id != shown.target)
 		steering.release();
+	if (id != shown.target && id && shown.target)
+		steering.changePerson();
+	if (visible && target->sighting.top > 0.01f && target->sighting.bottom < 0.99f)
+		steering.measure(frame.time, target->sighting.height(), position);
 	if (now.tracking && visible)
 		steering.aim(frame.time, target->sighting.centreX(), target->sighting.centreY(), position);
 	if (now.tracking && (steering.panReversed() || steering.tiltReversed())) {

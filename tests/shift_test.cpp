@@ -49,6 +49,15 @@ static Gray view(double left, double top, float gain = 1, double person = -100, 
 	return gray;
 }
 
+static Gray plainWall(double person, unsigned seed)
+{
+	Gray gray = view(0, 0, 1, person, seed, 0.3f);
+	for (int i = 0; i < 160 * 90; i++)
+		if (std::abs(i % 160 - person) >= 22 || i / 160 <= 20)
+			gray.pixels[i] = 40;
+	return gray;
+}
+
 int main()
 {
 	const Gray still = view(0, 0);
@@ -68,6 +77,10 @@ int main()
 		CHECK(walking.measured && std::abs(walking.x * 160 + 3) < 0.2);
 		const Shift dark = measureShift(view(0, 0, 0.35f, 75, seed, 0.3f), view(9, 0, 0.35f, 80, seed + 100, 0.3f), person);
 		CHECK(dark.measured && std::abs(dark.x * 160 + 9) < 0.2);
+
+		CHECK(!measureShift(plainWall(4, seed), plainWall(7, seed + 100), {}).measured);
+		const std::vector<Box> tight = {{63 / 160.f, 26 / 90.f, 97 / 160.f, 1}};
+		CHECK(!measureShift(plainWall(80, seed), plainWall(80, seed + 100), tight).measured);
 	}
 
 	std::mt19937 random(9);

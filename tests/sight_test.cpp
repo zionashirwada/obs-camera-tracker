@@ -31,6 +31,8 @@ int main(int count, char **names)
 	std::string said;
 	const auto log = [&](const std::string &text) { std::puts((said = text).c_str()); };
 	const Box left{0.157f, 0.149f, 0.356f, 0.581f}, right{0.639f, 0.113f, 0.847f, 0.551f};
+	const int chin = pair.height * 3 / 5;
+	const Frame headless{pair.width, pair.height - chin, 0, {pair.pixel(0, chin), pair.bgra.data() + pair.bgra.size()}};
 
 #ifdef _WIN32
 	const std::vector<Device> devices = {Device::Processor, Device::SoftwareCard};
@@ -44,6 +46,9 @@ int main(int count, char **names)
 		CHECK(certain(found) == 2);
 		CHECK(nearest(found, 0.25f).head.overlap(left) > 0.93f);
 		CHECK(nearest(found, 0.75f).head.overlap(right) > 0.93f);
+
+		const std::vector<Person> bodies = sight.people(headless);
+		CHECK(certain(bodies) == 0 && std::any_of(bodies.begin(), bodies.end(), [](const Person &p) { return p.score == 0; }));
 
 		const double started = now();
 		sight.people(pair);

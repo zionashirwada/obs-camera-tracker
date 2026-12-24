@@ -33,7 +33,8 @@ Green is the person being followed, amber is someone you can click, grey is ever
 
 ## Good to know
 
-- After changing the lens zoom a lot, the first moves can be too long or too short. It learns the new zoom within a few moves. **Calibrate** does the same at once.
+- After changing the lens zoom a lot, the first moves can be too long or too short. It learns the new zoom within a few moves by watching the background. **Calibrate** does the same at once.
+- In front of a plain wall or curtain there is no background to learn from. Turn the camera to something busier, click **Calibrate** with the zoom you use, and turn it back.
 - If a locked person was only ever seen from behind and then leaves the picture, there is no face to recognise. The camera holds still and asks you to lock them again.
 - If the ATEM switches to another input, the camera holds still.
 - On OBS 30.2 to 31.0 the boxes only line up while the Preview is set to **Scale to Window**.

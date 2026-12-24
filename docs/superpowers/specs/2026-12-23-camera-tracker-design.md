@@ -43,7 +43,7 @@ The church stream has one Canon camera on an Arduino pan/tilt rig. The test app 
 - **Frames:** the chosen OBS source is rendered to a small texture and only the newest frame goes to a worker thread.
 - **Detection:** DEIM finds bodies, heads and faces in one pass. DirectML on the graphics card, CPU when there is none.
 - **Identity:** YuNet and SFace compare the locked face with a small gallery kept in memory only and dropped when tracking stops.
-- **Steering:** works in rig steps, not pixels. The delay between a command and the picture moving is measured, so the camera does not overshoot. Calibrate learns speed, direction and delay by nudging the camera, and is only ever run by hand.
+- **Steering:** works in rig steps, not pixels. The delay between a command and the picture moving is measured, so the camera does not overshoot. Calibrate learns speed, direction and delay by nudging the camera, and is only ever run by hand. While following, the background shows the real speed. When the background is too plain, a head that looks bigger than when the speed was learned means a closer zoom, so the camera moves more gently.
 - **Safety:** movement needs a confirmed target. Lost target, picture cut, stop or exit all send stop, and the rig's own 250 ms timeout backs that up.
 
 ## Not included

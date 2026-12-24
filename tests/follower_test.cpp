@@ -12,6 +12,7 @@ struct Actor {
 	std::function<double(double)> y = [](double) { return 0.0; };
 	double from = 0;
 	double until = 1e9;
+	double size = 1;
 
 	bool there(double time) const { return time >= from && time < until; }
 };
@@ -29,6 +30,8 @@ public:
 	bool panBackwards = false;
 	bool pictures = true;
 	int scenery = 0;
+	bool plain = false;
+	std::function<double(double)> zoom = [](double) { return 1.0; };
 	double time = 5;
 	int commands = 0;
 
@@ -59,7 +62,7 @@ public:
 	double offCentre(int name) const
 	{
 		const Actor &actor = *std::find_if(actors.begin(), actors.end(), [&](const Actor &a) { return a.name == name; });
-		return actor.x(time) - rig.pan * panGain;
+		return (actor.x(time) - rig.pan * panGain) * zoom(time);
 	}
 
 	bool still(double seconds)
@@ -92,9 +95,11 @@ private:
 	Box place(const Actor &actor, double taken) const
 	{
 		const auto [pan, tilt] = pointing(taken - delay);
-		const double x = 0.5 + actor.x(taken - delay) - pan, y = 0.4 + actor.y(taken - delay) - tilt;
-		return {static_cast<float>(x - 0.03), static_cast<float>(y - 0.07), static_cast<float>(x + 0.03),
-			static_cast<float>(y + 0.07)};
+		const double wide = zoom(taken - delay);
+		const double x = 0.5 + wide * (actor.x(taken - delay) - pan), y = 0.5 + wide * (actor.y(taken - delay) - 0.1 - tilt);
+		const double across = 0.03 * wide * actor.size, down = 0.07 * wide * actor.size;
+		return {static_cast<float>(x - across), static_cast<float>(y - down), static_cast<float>(x + across),
+			static_cast<float>(y + down)};
 	}
 
 	static const std::vector<float> &wall(int scenery)
@@ -123,7 +128,8 @@ private:
 	{
 		Frame frame{width, height, time, std::vector<uint8_t>(width * height * 4)};
 		const auto [pan, tilt] = pointing(time - delay);
-		const double left = wallWidth / 2.0 + (pan - 0.5) * width, top = wallHeight / 2.0 + (tilt - 0.5) * height;
+		const double wide = zoom(time - delay);
+		const double left = wallWidth / 2.0 + (pan - 0.5 / wide) * width, top = wallHeight / 2.0 + (tilt - 0.5 / wide) * height;
 		const std::vector<float> &from = wall(scenery);
 		std::vector<Box> bodies;
 		for (const Actor &actor : actors)
@@ -135,12 +141,14 @@ private:
 		std::uniform_real_distribution<float> grain(-3, 3);
 		for (int y = 0; y < height; y++)
 			for (int x = 0; x < width; x++) {
-				const double wx = std::clamp(left + x, 0.0, wallWidth - 2.0), wy = std::clamp(top + y, 0.0, wallHeight - 2.0);
+				const double wx = std::clamp(left + x / wide, 0.0, wallWidth - 2.0), wy = std::clamp(top + y / wide, 0.0, wallHeight - 2.0);
 				const int ix = static_cast<int>(wx), iy = static_cast<int>(wy);
 				const float right = static_cast<float>(wx - ix), low = static_cast<float>(wy - iy);
 				const float *corner = &from[static_cast<size_t>(iy) * wallWidth + ix];
 				float value = (corner[0] * (1 - right) + corner[1] * right) * (1 - low) +
 					      (corner[wallWidth] * (1 - right) + corner[wallWidth + 1] * right) * low;
+				if (plain)
+					value = 90;
 				for (const Box &body : bodies)
 					if (body.contains((x + 0.5f) / width, (y + 0.5f) / height))
 						value = 200;
@@ -173,9 +181,13 @@ private:
 				std::normal_distribution<float> jitter(0, 0.002f);
 				for (const Actor &actor : actors) {
 					const Box head = place(actor, frame.time).moved(jitter(random), jitter(random));
-					if (!actor.there(frame.time - delay) || scenery || !Box{0, 0, 1, 1}.contains(head.centreX(), head.centreY()))
+					const Box body = {head.left - 0.05f, head.top, head.right + 0.05f, 1};
+					if (!actor.there(frame.time - delay) || scenery)
 						continue;
-					found.push_back({head, 0.9f, head, Box{head.left - 0.05f, head.top, head.right + 0.05f, 1}});
+					if (Box{0, 0, 1, 1}.contains(head.centreX(), head.centreY()))
+						found.push_back({head, 0.9f, head, body});
+					else if (body.shared({0, 0, 1, 1}) > 0.02f)
+						found.push_back({{}, 0, {}, body});
 				}
 				return found;
 			},
@@ -282,6 +294,39 @@ static void waitsForTheLockedPerson()
 	s.actors[0].x = [](double) { return -0.4; };
 	s.run(5);
 	CHECK(s.follower.state().visible && std::abs(s.offCentre(1)) < 0.12);
+}
+
+static void staysCalmWhenTheLensIsZoomedInFrontOfAPlainWall()
+{
+	Studio s;
+	s.plain = true;
+	double lens = 1, place = 0.1;
+	s.zoom = [&](double) { return lens; };
+	s.actors = {{1, [&](double) { return place; }}, standing(2, 0.04)};
+	s.actors[1].size = 0.35;
+	const auto glide = [&](double &value, double to) {
+		const double from = value;
+		for (int step = 1; step <= 40; step++) {
+			value = from + (to - from) * step / 40;
+			s.run(0.05);
+		}
+	};
+	const auto settles = [&](int name) {
+		s.run(4);
+		return std::abs(s.offCentre(name)) < 0.15 && s.still(2);
+	};
+	s.follower.start();
+	CHECK(settles(1));
+	glide(s.actors[0].size, 0.25);
+	glide(place, 0.35);
+	CHECK(settles(1));
+	glide(s.actors[0].size, 1);
+	glide(lens, 3);
+	glide(place, 0.15);
+	CHECK(settles(1));
+	const auto [x, y] = s.screen(2);
+	CHECK(s.follower.pick(x, y));
+	CHECK(settles(2));
 }
 
 static void copesWithASlowComputer()
@@ -454,6 +499,7 @@ int main()
 	keepsUpWithSomeoneWalking();
 	followsWhoeverIsClicked();
 	waitsForTheLockedPerson();
+	staysCalmWhenTheLensIsZoomedInFrontOfAPlainWall();
 	copesWithASlowComputer();
 	goesOnlyWhereThePersonWasLastSeen();
 	holdsStillWhenThePictureIsSwitched();

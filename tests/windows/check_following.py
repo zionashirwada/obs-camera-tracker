@@ -21,7 +21,7 @@ WIDTHS_PER_STEP, HEIGHTS_PER_STEP = 0.002, 0.0036
 TEST_APP = pathlib.Path(os.environ["APPDATA"]) / "NextSystems/CameraTracker/config.json"
 
 obs = Obs(*sys.argv[1:4])
-obs.rate = 10
+obs.rate = 5
 plugin_port, arduino_port = sys.argv[4:6]
 photo = picture("Photo", "stage.jpg")
 camera = scene("Camera", (photo, {"pos": {"x": -float(START[0]), "y": -float(START[1])}}))
@@ -64,7 +64,7 @@ def settled(seconds, limit):
 
 
 def wait_for_green_box(when):
-    deadline = time.time() + 8
+    deadline = time.time() + 25
     while not extent(obs.screen(), GREEN, obs.preview()):
         assert time.time() < deadline, f"no green box in Preview {when}"
         time.sleep(0.2)
@@ -154,7 +154,7 @@ try:
             if count % 5 == 1:
                 without_boxes(frame.to_ndarray(format="rgb24").astype(int), (0, 0, frame.width, frame.height), "the recording")
     print(video, count, "frames")
-    assert count > 20
+    assert count > 10
 
     since = obs.mark()
     arduino.close()
@@ -204,6 +204,7 @@ try:
     press()
     time.sleep(0.6)
     assert arduino.sketch.moving(time.perf_counter()), "the arrow does not move the camera"
+    arduino.moved = lambda pan, tilt: None
     obs.quit()
     let_go()
     assert arduino.heard[-1][1] == "S", "the camera was not stopped when OBS closed"

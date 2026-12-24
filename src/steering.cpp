@@ -15,6 +15,8 @@ constexpr double mostPerPicture = 0.2;
 constexpr double noise = 0.001;
 constexpr double leastGain = 0.0001;
 constexpr double mostGain = 0.05;
+constexpr double sameSize = 0.15;
+constexpr float stirring = 0.0005f;
 constexpr double slowest = Rig::speeds[0];
 
 double toward(double from, double to, double up, double down)
@@ -106,6 +108,16 @@ double Steering::Axis::rate(double now, double position) const
 	return speed + pull * (ahead(now) - position);
 }
 
+void Steering::Evidence::weigh(bool backwards, float moved, float foreseen)
+{
+	if (!backwards) {
+		*this = {};
+	} else if (moved * foreseen < 0 && std::abs(foreseen) > stirring) {
+		pictures++;
+		widths += std::abs(moved);
+	}
+}
+
 void Steering::configure(const Framing &next)
 {
 	framing = next;
@@ -113,7 +125,7 @@ void Steering::configure(const Framing &next)
 
 void Steering::setLens(const Lens &next)
 {
-	optics = next;
+	learned = optics = next;
 	response.clear();
 	start();
 }
@@ -122,8 +134,33 @@ void Steering::start()
 {
 	release();
 	moved = measured = 0;
-	backwardsPan = backwardsTilt = 0;
+	againstPan = againstTilt = {};
 	last = {};
+}
+
+void Steering::measure(double time, double headHeight, const Position &position)
+{
+	head = head > 0 ? head + (headHeight - head) * (1 - std::exp((headSeen - time) / 0.3)) : headHeight;
+	headSeen = time;
+	if (learned.head == 0)
+		learned.head = head;
+	Lens next = learned;
+	const double zoomed = std::max(1.0, head / learned.head);
+	next.pan *= zoomed;
+	next.tilt *= zoomed;
+	if (std::abs(std::log(next.pan / optics.pan)) > sameSize)
+		adopt(next, time, position);
+}
+
+void Steering::adopt(const Lens &next, double time, const Position &position)
+{
+	const Lens old = optics;
+	optics = next;
+	optics.pan = std::clamp(next.pan, leastGain, mostGain);
+	optics.tilt = std::clamp(next.tilt, leastGain, mostGain);
+	const Motion here = position(time - optics.delay);
+	pan.rescale(here.pan, old.pan / optics.pan);
+	tilt.rescale(here.tilt, old.tilt / optics.tilt);
 }
 
 void Steering::aim(double time, double x, double y, const Position &position)
@@ -133,8 +170,15 @@ void Steering::aim(double time, double x, double y, const Position &position)
 	tilt.sight(time, then.tilt + (framing.headHeight - y) / optics.tilt);
 }
 
+void Steering::changePerson()
+{
+	learned = optics;
+	learned.head = 0;
+}
+
 void Steering::release()
 {
+	head = 0;
 	for (Axis *axis : {&pan, &tilt}) {
 		axis->seen = -1;
 		axis->moving = false;
@@ -162,26 +206,25 @@ void Steering::learn(const Shift &shift, double before, double after, const Posi
 	if (after - unsteady < 1)
 		return;
 	response.add(shift, before, after);
+	const Shift foreseen = expected(before, after, position);
+	if (std::max({std::abs(shift.x), std::abs(shift.y), std::abs(foreseen.x), std::abs(foreseen.y)}) < stirring)
+		return;
 	const Response::Fit found = response.fit(position, optics, 0.01);
 	const bool seePan = found.panSeen > 0.02, seeTilt = found.tiltSeen > 0.02;
 	measured = std::max(found.panSeen, found.tiltSeen);
-	backwardsPan = seePan && found.lens.pan < 0 ? backwardsPan + 1 : 0;
-	backwardsTilt = seeTilt && found.lens.tilt < 0 ? backwardsTilt + 1 : 0;
-
-	const Lens old = optics;
-	const auto adopt = [](double &gain, double value) {
-		if (value > 0)
-			gain = std::clamp(value, leastGain, mostGain);
-	};
-	if (seePan)
-		adopt(optics.pan, found.lens.pan);
-	if (seeTilt)
-		adopt(optics.tilt, found.lens.tilt);
-	if (seePan || seeTilt)
-		optics.delay += 0.3 * (found.lens.delay - optics.delay);
-	const Motion here = position(after - optics.delay);
-	pan.rescale(here.pan, old.pan / optics.pan);
-	tilt.rescale(here.tilt, old.tilt / optics.tilt);
+	againstPan.weigh(seePan && found.lens.pan < 0, shift.x, foreseen.x);
+	againstTilt.weigh(seeTilt && found.lens.tilt < 0, shift.y, foreseen.y);
+	if (!seePan && !seeTilt)
+		return;
+	Lens next = optics;
+	if (seePan && found.lens.pan > 0)
+		next.pan = found.lens.pan;
+	if (seeTilt && found.lens.tilt > 0)
+		next.tilt = found.lens.tilt;
+	next.delay += 0.3 * (found.lens.delay - optics.delay);
+	adopt(next, after, position);
+	learned = optics;
+	learned.head = head;
 }
 
 Motion Steering::decide(double now, const Position &position)

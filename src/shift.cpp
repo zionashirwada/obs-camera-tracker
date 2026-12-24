@@ -8,6 +8,8 @@ namespace {
 constexpr int patch = 12;
 constexpr int coarse = 4;
 constexpr int block = 5;
+constexpr int margin = 2;
+constexpr int widerThanAPerson = 40;
 constexpr float sameSpot = 0.6f;
 constexpr float leastDetail = 0.5f;
 constexpr float sameBackground = 0.77f;
@@ -36,14 +38,14 @@ float sample(const Gray &gray, float x, float y)
 	       (gray.at(left, top + 1) * (1 - right) + gray.at(left + 1, top + 1) * right) * low;
 }
 
-std::vector<uint8_t> covered(const Gray &gray, const std::vector<Box> &people)
+std::vector<uint8_t> covered(const Gray &gray, const std::vector<Box> &people, int around)
 {
 	std::vector<uint8_t> mask(gray.pixels.size());
 	for (const Box &box : people) {
-		const int left = std::max(0, static_cast<int>(box.left * gray.width));
-		const int right = std::min(gray.width, static_cast<int>(std::ceil(box.right * gray.width)));
-		const int bottom = std::min(gray.height, static_cast<int>(std::ceil(box.bottom * gray.height)));
-		for (int y = std::max(0, static_cast<int>(box.top * gray.height)); y < bottom; y++)
+		const int left = std::max(0, static_cast<int>(box.left * gray.width) - around);
+		const int right = std::min(gray.width, static_cast<int>(std::ceil(box.right * gray.width)) + around);
+		const int bottom = std::min(gray.height, static_cast<int>(std::ceil(box.bottom * gray.height)) + around);
+		for (int y = std::max(0, static_cast<int>(box.top * gray.height) - around); y < bottom; y++)
 			for (int x = left; x < right; x++)
 				mask[static_cast<size_t>(y) * gray.width + x] = 1;
 	}
@@ -87,6 +89,7 @@ float likeness(const Gray &a, const Gray &b, const std::vector<uint8_t> &mask, i
 
 struct Step {
 	float x, y;
+	int left = 0;
 };
 
 std::optional<Step> follow(const Gray &a, const Gray &b, int left, int top, Step guess)
@@ -148,7 +151,7 @@ std::optional<Step> follow(const Gray &a, const Gray &b, int left, int top, Step
 Shift measureShift(const Gray &before, const Gray &after, const std::vector<Box> &people)
 {
 	const Gray smallBefore = reduce(before, coarse), smallAfter = reduce(after, coarse);
-	std::vector<uint8_t> smallMask = covered(smallBefore, people);
+	std::vector<uint8_t> smallMask = covered(smallBefore, people, 0);
 	const bool hidden = std::count(smallMask.begin(), smallMask.end(), 0) * 7 < static_cast<int>(smallMask.size());
 	if (hidden)
 		smallMask.assign(smallMask.size(), 0);
@@ -164,7 +167,7 @@ Shift measureShift(const Gray &before, const Gray &after, const std::vector<Box>
 			}
 		}
 
-	const std::vector<uint8_t> mask = covered(before, people);
+	const std::vector<uint8_t> mask = covered(before, people, margin);
 	std::vector<Step> found;
 	for (int top = 2; top + patch < before.height - 1; top += patch / 2)
 		for (int left = 2; left + patch < before.width - 1; left += patch / 2) {
@@ -174,31 +177,37 @@ Shift measureShift(const Gray &before, const Gray &after, const std::vector<Box>
 			    corner[low / 2 + patch / 2])
 				continue;
 			if (const auto step = follow(before, after, left, top, guess))
-				found.push_back(*step);
+				found.push_back({step->x, step->y, left});
 		}
 
 	size_t most = 0;
+	int spread = 0;
 	Step centre{};
 	for (const Step &one : found) {
 		size_t agree = 0;
+		int first = before.width, last = 0;
 		Step sum{};
 		for (const Step &other : found)
 			if (std::abs(one.x - other.x) < sameSpot && std::abs(one.y - other.y) < sameSpot) {
 				agree++;
 				sum.x += other.x;
 				sum.y += other.y;
+				first = std::min(first, other.left);
+				last = std::max(last, other.left);
 			}
 		if (agree > most) {
 			most = agree;
 			centre = {sum.x / agree, sum.y / agree};
+			spread = last - first + patch;
 		}
 	}
 	Shift result;
-	result.measured = most >= 6 && most * 3 >= found.size();
+	const bool agreed = most >= 6 && most * 3 >= found.size();
+	result.measured = agreed && spread >= widerThanAPerson;
 	if (result.measured) {
 		result.x = centre.x / before.width;
 		result.y = centre.y / before.height;
 	}
-	result.cut = !result.measured && alike < (hidden ? samePicture : sameBackground);
+	result.cut = !agreed && alike < (hidden ? samePicture : sameBackground);
 	return result;
 }

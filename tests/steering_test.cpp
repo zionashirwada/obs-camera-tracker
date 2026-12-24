@@ -130,6 +130,24 @@ static void noticesAReversedMotor()
 	}
 }
 
+static void learnsOnlyFromPicturesThatMove()
+{
+	const Position turned = [](double time) { return Motion{100 * std::min(time, 1.0), 0}; };
+	Steering confused, late;
+	for (int picture = 0; picture < 16; picture++) {
+		confused.learn({picture < 8 ? 0.008f : -0.006f, 0, true, false}, picture * 0.03, picture * 0.03 + 0.03, turned);
+		CHECK(!confused.panReversed());
+	}
+	Lens learned;
+	for (int picture = 20; picture < 56; picture++) {
+		const bool moves = picture * 0.03 < 1.4;
+		late.learn({moves ? -0.006f : 0, 0, true, false}, picture * 0.03, picture * 0.03 + 0.03, turned);
+		if (moves)
+			learned = late.lens();
+	}
+	CHECK(learned.delay > 0.25 && late.lens() == learned);
+}
+
 static void stopsWhenThePersonIsLost()
 {
 	World world;
@@ -235,6 +253,7 @@ int main()
 	survivesAZoom();
 	worksWithoutAVisibleBackground();
 	noticesAReversedMotor();
+	learnsOnlyFromPicturesThatMove();
 	stopsWhenThePersonIsLost();
 	learnsThePictureDelay();
 	smoothSketchMovesBothTogether();

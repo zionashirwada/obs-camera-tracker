@@ -10,6 +10,7 @@ struct Lens {
 	double pan = 0.002;
 	double tilt = 0.0036;
 	double delay = 0.22;
+	double head = 0;
 
 	bool operator==(const Lens &) const = default;
 };
@@ -52,16 +53,18 @@ class Steering {
 public:
 	void configure(const Framing &framing);
 	void setLens(const Lens &lens);
-	const Lens &lens() const { return optics; }
+	const Lens &lens() const { return learned; }
 
 	void start();
+	void measure(double time, double headHeight, const Position &position);
 	void aim(double time, double x, double y, const Position &position);
 	void release();
+	void changePerson();
 	void learn(const Shift &shift, double before, double after, const Position &position);
 	Motion decide(double now, const Position &position);
 	Shift expected(double before, double after, const Position &position) const;
-	bool panReversed() const { return backwardsPan > 4; }
-	bool tiltReversed() const { return backwardsTilt > 4; }
+	bool panReversed() const { return againstPan.convincing(); }
+	bool tiltReversed() const { return againstTilt.convincing(); }
 
 private:
 	struct Axis {
@@ -76,11 +79,23 @@ private:
 		double rate(double now, double position) const;
 		double ahead(double now) const;
 	};
+	struct Evidence {
+		int pictures = 0;
+		double widths = 0;
+
+		void weigh(bool backwards, float moved, float foreseen);
+		bool convincing() const { return pictures > 2 && widths > 0.06; }
+	};
+
+	void adopt(const Lens &next, double time, const Position &position);
 
 	Framing framing;
+	Lens learned;
 	Lens optics;
 	Response response;
 	Axis pan, tilt;
+	double head = 0;
+	double headSeen = 0;
 	Motion last;
 	double lastTime = 0;
 	double axisSince = 0;
@@ -88,8 +103,7 @@ private:
 	double moved = 0;
 	double measured = 0;
 	double rhythm = 0;
-	int backwardsPan = 0;
-	int backwardsTilt = 0;
+	Evidence againstPan, againstTilt;
 	bool onPan = true;
 };
 
