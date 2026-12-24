@@ -262,7 +262,7 @@ void Calibration::advance(double now, const Position &position)
 	const double seen = axis == 0 ? found.panSeen : found.tiltSeen;
 	response.clear();
 	missing = 0;
-	if (seen < 0.05) {
+	if (seen < 0.08) {
 		if (++size > 3)
 			progress = State::NoMovement;
 		return;

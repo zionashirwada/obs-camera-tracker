@@ -138,6 +138,25 @@ static void stopsWhenThePersonIsLost()
 	CHECK(world.believed.rate().moving());
 	world.run(0.5);
 	CHECK(!world.believed.rate().moving());
+
+	World far;
+	far.panGain = 0.0008;
+	far.personPan = [](double time) { return time < 5.6 ? 0.45 / 0.0008 : 1e6; };
+	far.run(0.7);
+	CHECK(far.believed.rate().moving());
+	far.run(0.4);
+	CHECK(!far.believed.rate().moving());
+}
+
+static void learnsThePictureDelay()
+{
+	for (const double delay : {0.08, 0.35, 0.55}) {
+		World world;
+		world.delay = delay;
+		world.personPan = [&world](double time) { return 0.3 / world.panGain * std::sin(time); };
+		world.run(15);
+		CHECK(std::abs(world.steering.lens().delay - delay) < 0.05);
+	}
 }
 
 static void smoothSketchMovesBothTogether()
@@ -217,6 +236,7 @@ int main()
 	worksWithoutAVisibleBackground();
 	noticesAReversedMotor();
 	stopsWhenThePersonIsLost();
+	learnsThePictureDelay();
 	smoothSketchMovesBothTogether();
 	calibrates();
 	std::puts("steering ok");
