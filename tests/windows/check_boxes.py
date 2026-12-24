@@ -75,46 +75,53 @@ Arduino(sys.argv[5]).start()
 problems = []
 
 
-def session(name, wanted, zoom=None, **environment):
-    collection = {"scaling_enabled": True, "scaling_level": zoom, "scaling_off_x": 0.0, "scaling_off_y": 0.0} if zoom else {}
+def complain(problem):
+    print(problem, flush=True)
+    problems.append(problem)
+
+
+def session(name, wanted, zoom=None, scrolled=(0.0, 0.0), **environment):
+    collection = {}
+    if zoom:
+        collection = {"scaling_enabled": True, "scaling_level": zoom, "scaling_off_x": scrolled[0], "scaling_off_y": scrolled[1]}
     scenes = [layouts[key][0] for key in layouts] + [scene("Slides")]
     obs.configure([camera, bunch], scenes, camera["uuid"], {"port": port}, **collection)
     try:
         obs.start(**environment)
         obs.wait_for("Ready", 20)
         for number, key in enumerate(wanted):
-            check(f"{name}-{key}".lower().replace(" ", "-"), key, zoom, "left" if number % 2 else "right")
+            check(f"{name}-{key}".lower().replace(" ", "-"), key, zoom, scrolled, "left" if number % 2 else "right")
         obs.quit()
     finally:
         obs.keep_evidence(name)
 
 
-def check(name, key, zoom, side):
+def check(name, key, zoom, scrolled, side):
     obs.request("SetCurrentPreviewScene", sceneName=key)
     time.sleep(0.6)
     area = obs.preview()
     wide, tall = area[2] - area[0], area[3] - area[1]
-    scale = 1.125 ** zoom if zoom else min((wide - 20) / 1920, (tall - 20) / 1080)
+    scale = 8 ** (zoom / 32) if zoom else min((wide - 20) / 1920, (tall - 20) / 1080)
     shown = {}
     for who, head in HEADS.items():
         points = [layouts[key][1](u * WIDTH, v * HEIGHT) for u in head[::2] for v in head[1::2]]
-        xs = [area[0] + (wide - 1920 * scale) / 2 + x * scale for x, _ in points]
-        ys = [area[1] + (tall - 1080 * scale) / 2 + y * scale for _, y in points]
+        xs = [area[0] + (wide - 1920 * scale) / 2 + scrolled[0] + x * scale for x, _ in points]
+        ys = [area[1] + (tall - 1080 * scale) / 2 + scrolled[1] + y * scale for _, y in points]
         shown[who] = (min(xs), min(ys), max(xs), max(ys))
 
     since = obs.mark()
     obs.hotkey("Lock")
-    obs.wait_for("Click a person in Preview", 60, since)
+    obs.wait_for("Click a person in Preview", 30, since)
     compare(name, shown, {"left": AMBER, "right": AMBER})
 
     box = shown[side]
     since = obs.mark()
     click((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
     try:
-        obs.wait_for("Following the locked person", 25, since)
+        obs.wait_for("Following the locked person", 12, since)
         compare(f"{name}-{side}", shown, {side: GREEN})
     except AssertionError as problem:
-        problems.append(f"{name}: clicking the {side} person: {problem}")
+        complain(f"{name}: clicking the {side} person: {problem}")
         obs.picture(f"{name}-{side}")
     since = obs.mark()
     obs.hotkey("Stop")
@@ -122,7 +129,7 @@ def check(name, key, zoom, side):
 
 
 def compare(name, shown, colours):
-    deadline = time.time() + 15
+    deadline = time.time() + 8
     while True:
         pixels = obs.screen()
         wrong = []
@@ -135,19 +142,20 @@ def compare(name, shown, colours):
         if not wrong or time.time() > deadline:
             break
         time.sleep(0.4)
-    print(name, "ok" if not wrong else "WRONG", flush=True)
-    problems.extend(wrong)
+    for problem in wrong:
+        complain(problem)
+    if not wrong:
+        print(name, "ok", flush=True)
     obs.picture(name)
 
 
 try:
     session("boxes", layouts)
     camera.update({**film("Camera", "pair.mp4"), "uuid": camera["uuid"]})
-    reports_zoom = obs.version >= 31 << 24 | 1 << 16
-    session("zoomed", ["Plain", "Cropped"], zoom=-4 if reports_zoom else None, QT_SCALE_FACTOR="1.25")
-    print("\n".join(problems) or "passed")
+    view = {"zoom": -14, "scrolled": (12.0, -20.0)} if obs.version >= 31 << 24 | 1 << 16 else {}
+    session("zoomed", ["Plain", "Cropped"], **view, QT_SCALE_FACTOR="1.25")
+    print(f"{len(problems)} problems" if problems else "passed")
 except Exception:
     traceback.print_exc()
-    print("\n".join(problems))
     sys.exit(1)
 sys.exit(bool(problems))

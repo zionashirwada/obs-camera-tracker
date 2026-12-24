@@ -104,12 +104,13 @@ try:
     print("after the four arrows the camera is at", pan, tilt)
     assert abs(pan) < 30 and abs(tilt) < 30, "the arrows do not cancel out"
 
+    alone = obs.frame_rate()
     since = obs.mark()
     click(*buttons["Start tracking"])
     obs.wait_for("Following", 90, since)
     settled(4, 90)
     obs.picture("following")
-    print("detector:", obs.lines("per picture"))
+    print(f"OBS draws {alone:.1f} pictures per second without tracking and {obs.frame_rate():.1f} with it")
     pixels, area = obs.screen(), obs.preview()
     assert extent(pixels, GREEN, area), "no green box in Preview"
 
@@ -121,12 +122,13 @@ try:
     time.sleep(3)
     video = obs.request("StopRecord")["outputPath"]
     time.sleep(2)
+    count = 0
     with av.open(video) as film:
-        frames = [frame.to_ndarray(format="rgb24").astype(int) for frame in film.decode(video=0)]
-    print(video, len(frames), "frames")
-    assert len(frames) > 20
-    for frame in frames[:: len(frames) // 5]:
-        without_boxes(frame, (0, 0, frame.shape[1], frame.shape[0]), "the recording")
+        for count, frame in enumerate(film.decode(video=0), 1):
+            if count % 20 == 1:
+                without_boxes(frame.to_ndarray(format="rgb24").astype(int), (0, 0, frame.width, frame.height), "the recording")
+    print(video, count, "frames")
+    assert count > 20
 
     since = obs.mark()
     arduino.close()
@@ -136,7 +138,9 @@ try:
     arduino = Arduino(arduino_port, turn, arduino.sketch)
     arduino.start()
     obs.wait_for("Following", 10, since)
-    settled(1, 30)
+    began = time.perf_counter()
+    settled(3, 30)
+    assert arduino.since(began), "the camera hears nothing after the cable is back"
 
     click(*buttons["Stop"])
     began = time.perf_counter() + 0.3
@@ -145,7 +149,8 @@ try:
 
     click(*buttons["Camera settings"])
     time.sleep(2)
-    dialog = Application(backend="uia").connect(process=obs.process.pid).window(title="Camera settings")
+    handle = next(handle for handle, title in obs.windows() if title == "Camera settings")
+    dialog = Application(backend="uia").connect(handle=handle).window(handle=handle)
     since = obs.mark()
     began = time.perf_counter()
     click(*button(dialog, "Calibrate"))

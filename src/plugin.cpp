@@ -89,8 +89,6 @@ void onEvent(enum obs_frontend_event event, void *)
 {
 	switch (event) {
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
-		preview = std::make_unique<Preview>(*app, static_cast<QWidget *>(obs_frontend_get_main_window()));
-		[[fallthrough]];
 	case OBS_FRONTEND_EVENT_STUDIO_MODE_ENABLED:
 	case OBS_FRONTEND_EVENT_STUDIO_MODE_DISABLED:
 		app->adoptCamera();
@@ -114,6 +112,7 @@ void onEvent(enum obs_frontend_event event, void *)
 bool obs_module_load()
 {
 	app = std::make_unique<CameraApp>();
+	preview = std::make_unique<Preview>(*app, static_cast<QWidget *>(obs_frontend_get_main_window()));
 	if (!Preview::supported())
 		blog(LOG_WARNING, "[camera-tracker] this OBS version is not known yet, so no boxes are drawn on the Preview");
 	for (Hotkey &hotkey : hotkeys)

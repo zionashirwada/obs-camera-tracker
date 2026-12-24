@@ -165,16 +165,24 @@ class Obs:
         return found
 
     def preview(self):
-        found = []
+        areas, holders = {}, set()
 
         def visit(handle, _):
-            left, top, right, bottom = win32gui.GetWindowRect(handle)
-            if win32gui.IsWindowVisible(handle) and right - left > 250 and bottom - top > 150:
-                found.append((left, top, right, bottom))
+            if win32gui.IsWindowVisible(handle):
+                areas[handle] = win32gui.GetWindowRect(handle)
+                holders.add(win32gui.GetParent(handle))
 
         win32gui.EnumChildWindows(self.window, visit, None)
         left, _, right, _ = win32gui.GetWindowRect(self.window)
-        return max((area for area in found if area[0] < (left + right) / 2), key=lambda area: (area[2] - area[0]) * (area[3] - area[1]))
+        panes = [area for handle, area in areas.items() if handle not in holders and area[0] < (left + right) / 2]
+        return max(panes, key=lambda area: (area[2] - area[0]) * (area[3] - area[1]))
+
+    def frame_rate(self, seconds=5):
+        before = self.request("GetStats")
+        time.sleep(seconds)
+        after = self.request("GetStats")
+        drawn = {key: after[key] - before[key] for key in ("renderTotalFrames", "renderSkippedFrames")}
+        return (drawn["renderTotalFrames"] - drawn["renderSkippedFrames"]) / seconds
 
     def request(self, kind, **data):
         return self.remote.request(kind, **data)

@@ -56,7 +56,7 @@ Preview::Preview(CameraApp &app, QWidget *window) : app(app), window(window), wi
 	if (!widget || !supported())
 		return;
 	widget->installEventFilter(this);
-	connect(widget, SIGNAL(DisplayCreated(OBSQTDisplay *)), this, SLOT(renewed()));
+	connect(widget, SIGNAL(DisplayCreated(OBSQTDisplay *)), this, SLOT(renewed()), Qt::QueuedConnection);
 	const QMetaObject *type = widget->metaObject();
 	if (type->indexOfSignal("scalingChanged(float)") >= 0 && type->indexOfSignal("fixedScalingChanged(bool)") >= 0) {
 		connect(widget, SIGNAL(scalingChanged(float)), this, SLOT(scaled(float)));
@@ -109,6 +109,7 @@ void Preview::refresh()
 {
 	obs_display_t *display = current();
 	if (display && display != hooked) {
+		obs_display_remove_draw_callback(display, draw, this);
 		obs_display_add_draw_callback(display, draw, this);
 		hooked = display;
 	}

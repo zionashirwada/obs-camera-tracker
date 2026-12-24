@@ -414,11 +414,14 @@ void CameraApp::watch()
 			continue;
 		}
 		const double spent = now() - started;
-		if (health.exchange(Health::Ready) != Health::Ready || spent > 1)
-			continue;
-		onProcessor = sight.device() == Device::Processor;
-		lookTime = lookTime == 0 ? spent : lookTime + 0.1 * (spent - lookTime);
-		eye.pace(std::max(1.0 / 30, lookTime * (onProcessor ? 1.5 : 2)));
+		const bool loaded = health.exchange(Health::Ready) == Health::Ready;
+		const bool processor = sight.device() == Device::Processor;
+		if (onProcessor.exchange(processor) != processor) {
+			lookTime = 0;
+		} else if (loaded && (processor || spent < 1)) {
+			lookTime = lookTime == 0 ? spent : lookTime + 0.1 * (spent - lookTime);
+			eye.pace(std::max(1.0 / 30, lookTime * (processor ? 1.5 : 2)));
+		}
 	}
 }
 
